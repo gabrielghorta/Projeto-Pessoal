@@ -40,6 +40,7 @@ import fiscalizacao_email as FE
 import documentos as D
 import drive as DR
 import medicao as M
+import medicoes_caesb as MC
 import notas_servico as NS
 import ns_locacao as NLOC
 import pacote_medicao as PM
@@ -918,6 +919,7 @@ GET = {"/api/resumo": r_resumo, "/api/buscar": r_buscar, "/api/detalhe": r_detal
        "/api/esteira": r_esteira, "/api/caminho": lambda q, c: S.caminho_medicao(c, q.get("trecho")),
        "/api/verificacao/pendentes": r_verificacao_pendentes,
        "/api/medicao/caminho": lambda q, c: P.caminho_da_medicao(c, int(q["id"]) if q.get("id") else None), "/api/medicoes": r_medicoes, "/api/medicao": r_medicao,
+       "/api/medicoes-caesb": lambda q, c: MC.listar(c),
        "/api/movimentos": r_movimentos, "/api/reservas": r_reservas, "/api/consumo": r_consumo,
        "/api/ocorrencias": r_ocorrencias, "/api/compras": r_compras, "/api/inventarios": r_inventarios,
        "/api/reservas-vencidas": r_reservas_vencidas,
@@ -1051,7 +1053,7 @@ TELA_GET = {"/api/solicitacoes": ("solicitar", "compras"), "/api/solicitacao/fot
             "/api/compras": ("compras",), "/api/inventarios": ("almox",), "/api/reservas-vencidas": ("almox",),
             "/api/ocorrencias": _CAMPO + ("mapa", "topografia", "cadastro_campo"),
             "/api/esteira": ("iluminado", "mapa"), "/api/verificacao/pendentes": ("iluminado", "mapa", "medicao"),
-            "/api/medicao/caminho": ("medicao",), "/api/relatorios": ("relatorios",), "/api/medicoes": ("medicao",),
+            "/api/medicao/caminho": ("medicao",), "/api/relatorios": ("relatorios",), "/api/medicoes": ("medicao",), "/api/medicoes-caesb": ("medicao",),
             "/api/medicao": ("medicao",), "/api/medicao/elegibilidade": ("medicao",), "/api/planilhas": ("lev",),
             "/api/documentos": ("admin",), "/api/drive": ("admin",), "/api/usuarios": ("admin",), "/api/auditoria": ("admin", "mapa"),
             "/api/diario": ("diario",), "/api/interferencias": ("interferencias",), "/api/topografia": ("topografia",),

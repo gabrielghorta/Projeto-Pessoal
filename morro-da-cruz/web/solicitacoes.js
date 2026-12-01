@@ -5,6 +5,7 @@ const solTexto = x => String(x || '').normalize('NFD').replace(/[\u0300-\u036f]/
 // o nome da frente no botão: "Zona 08", "Adutora", "Caixas hidráulicas" (o nome da equipe sem "EQUIPE" e sem a sigla)
 const solFrente = id => {
   if (/^Zona\d\d$/.test(id || '')) return id.replace('Zona', 'Zona ');
+  if (!id) return 'Obra toda';                       // a requisição da ordem de compra (D-251) não tem uma zona só
   const f = ((SOL_UI.dados || {}).frentes || []).find(x => x.id === id), nome = String(f ? f.nome : id || '').replace(/^EQUIPE\s+/i, '').replace(/^\S+\s+—\s+/, '');
   return nome.charAt(0).toUpperCase() + nome.slice(1).toLowerCase();
 };
@@ -78,6 +79,7 @@ function solCard(s, quem) {
     ${[...s.itens, ...s.avulsos].map(m => `<div><b>${esc(m.nome)}</b> · ${nf(m.quantidade, 3)} ${esc(solUn(m.quantidade, m.unidade_nome))}${'descricao' in m && !m.material_id ? ' <span class="chip amarelo">a identificar</span>' : ''}
       ${m.documento_id && foto ? `<button type="button" class="btn" data-sol-foto="${m.id}">Ver foto</button><div data-sol-imagem="${m.id}"></div>` : ''}</div>`).join('')}
     ${s.motivo ? `<p>${esc(s.motivo)}</p>` : ''}${s.decisao_motivo ? `<p>Motivo: ${esc(s.decisao_motivo)}</p>` : ''}
+    ${(s.compras || []).map(c => `<p>Comprado: ordem de compra ${esc(c.numero)} · ${esc(c.fornecedor)} · ${esc(dataBR(c.data))}${c.prazo ? ` · entrega prevista ${esc(dataBR(c.prazo))}` : ''}</p>`).join('')}
     ${(s.notas || []).length ? `<p>Nota${s.notas.length > 1 ? 's' : ''} ligada${s.notas.length > 1 ? 's' : ''}: NF ${s.notas.map(esc).join(', NF ')}</p>` : ''}
     ${solLista(s.sem_nota || [], 'Sem nota ainda')}${s.situacao === 'AGUARDANDO' || (s.notas || []).length ? solLista(s.falta || [], 'Falta chegar') : ''}
     ${s.situacao === 'ABERTA' && !(s.notas || []).length && podeTela('compras') ? '<p class="vazio" style="margin:4px 0">Quando a nota chegar, ligue a nota a esta requisição em <b>Compras › Notas fiscais</b>: ela passa a "aguardando a entrega".</p>' : ''}
@@ -93,7 +95,7 @@ function renderSolPedidos() {
   const bloco = (titulo, l, vazio) => `<h3 style="margin:16px 0 8px">${titulo} (${l.length})</h3>${l.map(s => solCard(s, obra)).join('') || `<p class="vazio">${vazio}</p>`}`;
   const fechadas = ss.filter(s => !solAberta(s));
   $('#solMeus').innerHTML = bloco('Abertas', ss.filter(s => s.situacao === 'ABERTA'), 'Nenhuma requisição aberta.')
-    + bloco('Aguardando a entrega', ss.filter(s => s.situacao === 'AGUARDANDO'), 'Nenhuma nota ligada esperando a entrega.')
+    + bloco('Aguardando a entrega', ss.filter(s => s.situacao === 'AGUARDANDO'), 'Nenhuma compra ou nota esperando a entrega.')
     + `<details class="nota-mais" style="margin-top:16px"><summary>Recebidas e canceladas (${fechadas.length})</summary>${fechadas.slice(0, 60).map(s => solCard(s, obra)).join('') || '<p class="vazio">Nenhuma.</p>'}</details>`;
 }
 // Ver foto, Identificar e Cancelar: no cartão da requisição

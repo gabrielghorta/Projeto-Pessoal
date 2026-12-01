@@ -290,15 +290,19 @@ def listar(conn, usuario):
             recebido[mid] = recebido.get(mid, 0) - dev          # devolvido ao fornecedor volta a faltar
         s['notas'] = [r[0] for r in conn.execute("""SELECT n.numero FROM solicitacao_notas sn JOIN notas_fiscais n ON n.id=sn.nf_id
             WHERE sn.solicitacao_id=? AND n.status<>'CANCELADA' ORDER BY n.id""", (s['id'],))]
+        # D-251: a ordem de compra já emitida para a requisição (a compra feita, esperando o material chegar)
+        s['compras'] = _rows(conn.execute("""SELECT p.numero, p.data, p.prazo, f.nome fornecedor FROM pedidos_compra p
+            JOIN fornecedores f ON f.id=p.fornecedor_id WHERE p.solicitacao_id=? AND p.status='EMITIDO' ORDER BY p.id""", (s['id'],)))
         # D-196: aberta (sem nota) → aguardando (a nota ligada traz tudo, ou tem linha a identificar) → recebida; ou
-        # cancelada. A nota que traz só uma parte deixa a requisição aberta, com o resto "sem nota"
+        # cancelada. A nota que traz só uma parte deixa a requisição aberta, com o resto "sem nota". D-251: com a ordem
+        # de compra emitida e ainda sem nota, a requisição já está aguardando a entrega
         sem_nota = {}
         if s['status'] not in C.REQ_ABERTA:
             s['situacao'] = 'CANCELADA'
         elif necessario and all(mid and recebido.get(mid, 0) >= q - C.TOL for mid, q in necessario.items()):
             s['situacao'] = 'RECEBIDA'
         elif not s['notas']:
-            s['situacao'] = 'ABERTA'
+            s['situacao'] = 'AGUARDANDO' if s['compras'] else 'ABERTA'
         else:
             cobre, linha_sem_material = _cobertura(conn, s['id'])          # só a aberta com nota: reconhece as linhas
             sem_nota = {mid: q - cobre.get(mid, 0) for mid, q in necessario.items() if not mid or q - cobre.get(mid, 0) > C.TOL}
