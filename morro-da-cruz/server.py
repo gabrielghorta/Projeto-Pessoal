@@ -372,7 +372,7 @@ def p_ok_fiscal(b, c):
 
 
 def p_recomposicao(b, c):
-    S.recomposicao_ok(c, b["alvo_tipo"], b["alvo_id"], b["tipo"], float(b["quantidade"]), b.get("data"))
+    S.recomposicao_ok(c, b["alvo_tipo"], b["alvo_id"], b["tipo"], float(b["quantidade"]), b.get("data"), b.get("espessura_cm"))
     return {"ok": True}
 
 

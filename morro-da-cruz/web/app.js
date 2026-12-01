@@ -400,7 +400,8 @@ async function mostrarFiscal(tipo, id) {
   const ex = d.execucao, st = d.fotos_faltando;
   const linhas = tipo === 'TRECHO' ? [
     ['Frente / equipe', `${esc(d.frente_id)} · ${esc(d.equipe)}`], ['Extensão', nf(d.extensao_m) + ' m'], ['DE', `${d.de_mm} mm · ${esc(d.material)} · ${esc(d.metodologia)}`],
-    ...pontasTxt(d, curto), ['Item BM', d.mnd ? `<span class="chip vermelho">MND — item a definir</span> <small>06.1 traz ${esc(d.codigo_bm)}</small>` : '2.2_' + esc(d.codigo_bm)],
+    ...pontasTxt(d, curto), ['Item BM', d.mnd ? (d.item_mnd ? `${esc(d.item_mnd)} <small>perfuração direcional (D-238); a 06.1 traz ${esc(d.codigo_bm)}, de vala</small>`
+                                                         : `<span class="chip vermelho">MND — item a definir</span> <small>06.1 traz ${esc(d.codigo_bm)}</small>`) : '2.2_' + esc(d.codigo_bm)],
     ['Executado / reaterrado', ex ? `${nf(ex.metros_executados)} m / ${nf(ex.metros_reaterrados)} m` : '—'],
   ] : [
     ['Elemento', `${esc(d.numero)} · ${esc(d.tipo_elemento)} · ${esc(d.pb)}`], ['Frente', esc(d.frente_id)],
@@ -437,7 +438,7 @@ async function mostrarFiscal(tipo, id) {
       <b>[✓] OK interno — pronto para medir</b></label>
     ${!podeOk && !(ex && ex.ok_fiscal_em) ? '<div class="vazio">Exige 100 % executado e as fotos obrigatórias.</div>' : ''}`}
     ${ex && ex.ok_fiscal_em && !ex.recomposicao_ok ? `<div class="form" style="margin-top:10px"><b>Recomposição (equipe de pavimento)</b>
-      <div class="linha"><select id="recTipo"><option>CALÇADA</option><option>ASFALTO</option></select><input id="recQtd" type="number" step="any" placeholder="quantidade"></div>
+      <div class="linha"><select id="recTipo"><option>CALÇADA</option><option>ASFALTO</option></select><input id="recQtd" type="number" step="any" min="0" placeholder="área (m²)" aria-label="Área recomposta em m²"><input id="recEsp" type="number" step="any" min="0" max="20" placeholder="espessura (cm)" aria-label="Espessura do asfalto em cm" hidden></div>
       <button class="btn" id="recBtn">Lançar recomposição</button></div>` : ''}`;
   $('#histObj').addEventListener('toggle', async ev => {
     if (!ev.target.open || ev.target.dataset.ok) return;
@@ -454,8 +455,10 @@ async function mostrarFiscal(tipo, id) {
     mostrarFiscal(tipo, id); recarregarCamadaMapa(); carregarMapa();
   });
   const rb = $('#recBtn');
+  if (rb) $('#recTipo').addEventListener('change', () => { $('#recEsp').hidden = $('#recTipo').value !== 'ASFALTO'; });   // D-250: asfalto em m² e espessura
   if (rb) rb.addEventListener('click', async () => {
-    await acao(() => api('/api/recomposicao', { alvo_tipo: tipo, alvo_id: id, tipo: $('#recTipo').value, quantidade: $('#recQtd').value, data: hoje() }), 'Recomposição lançada (gaveta 4).');
+    await acao(() => api('/api/recomposicao', { alvo_tipo: tipo, alvo_id: id, tipo: $('#recTipo').value, quantidade: $('#recQtd').value,
+                                                espessura_cm: $('#recTipo').value === 'ASFALTO' ? $('#recEsp').value : null, data: hoje() }), 'Recomposição lançada (gaveta 4).');
     mostrarFiscal(tipo, id);
   });
   if (TELA === 'mapa') plnFocar(tipo, d.nome);                    // o mapa da Programação vai até o trecho

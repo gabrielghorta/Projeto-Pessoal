@@ -24,8 +24,11 @@ def regras(conn):
     out = []
     add = lambda regra, situacao, efeito, fonte=None, decisao=None: out.append(
         {"regra": regra, "situacao": situacao, "efeito": efeito, "fonte": fonte, "decisao": decisao})
-    sem_item = []
+    sem_item, extra = [], []
     for s in cfg["gaveta1"]:
+        if s["status"] == "EXTRACONTRATUAL":
+            extra.append(s["servico"])
+            continue
         if s["status"] != "CONFIRMADO" or not s["itens"]:
             sem_item.append(s["servico"])
             continue
@@ -38,28 +41,66 @@ def regras(conn):
                                                                  if falta else ""), s.get("fonte"))
             continue
         ausentes = [k for k in s["itens"] if not S._bm_item(conn, k)]
+        d249 = "D-249" in (s.get("fonte") or "")
         if ausentes:
             add(f"{s['servico']} → {', '.join(s['itens'])}", "VÍNCULO INCOMPLETO", f"item(ns) {', '.join(ausentes)} fora do BM vigente: PENDENTE",
-                s.get("fonte"), "D-51" if len(s["itens"]) > 1 else None)
+                s.get("fonte"), "D-249" if d249 else "D-51" if len(s["itens"]) > 1 else None)
+        elif s.get("divisao") == "TRANSPORTE":
+            km, faixa = S.km_bota_fora(conn, s), float(s["km_faixa"])
+            add(f"{s['servico']} → carga confirmada (terra + pedra) × {R.fmt_num(km)} km: {R.fmt_num(min(km, faixa))} km no "
+                f"{s['itens'][0]} e {R.fmt_num(max(km - faixa, 0))} km no {s['itens'][1]}", "CONFIRMADA",
+                "calculado no OK interno; a coluna BG da 06.1 (distância ao canteiro) não é medida", s.get("fonte"), "D-249")
+        elif s.get("divisao") == "PROFUNDIDADE":
+            add(f"{s['servico']} → {s['itens'][0]} (até 1,5 m) + {s['itens'][1]} (1,5 a 3,0 m), na divisão da escavação do trecho",
+                "CONFIRMADA", "proposto pelo OK interno do trecho completo", s.get("fonte"), "D-249")
+        elif s.get("divisao") == "MESMA_QUANTIDADE":
+            add(f"{s['servico']} → {' e '.join(s['itens'])}, a mesma quantidade em cada um", "CONFIRMADA",
+                "proposto pelo OK interno do trecho completo", s.get("fonte"), "D-249")
         elif len(s["itens"]) > 1:
             add(f"{s['servico']} → {' + '.join(s['itens'])} (rateio pela proporção contratual)", "HIPÓTESE",
-                "proposto como estimativa; impede a medição oficial", s.get("fonte"), "D-51")
+                "proposto como estimativa; impede a medição oficial", s.get("fonte"), "D-51 · D-237")
+        elif s.get("limite_contrato"):
+            add(f"{s['servico']} → {s['itens'][0]}, até a quantidade do contrato", "CONFIRMADA",
+                "o excedente fica PENDENTE (EXCEDE_CONTRATO), fora do valor, até o aumento de quantidade pedido no ofício",
+                s.get("fonte"), "D-249")
         else:
-            add(f"{s['servico']} → {s['itens'][0]}", "CONFIRMADA", "proposto pelo OK interno do trecho completo", s.get("fonte"))
+            add(f"{s['servico']} → {s['itens'][0]}", "CONFIRMADA", "proposto pelo OK interno do trecho completo", s.get("fonte"),
+                "D-249" if d249 else None)
     if sem_item:
         add(f"Serviços sem item de BM comprovado ({len(sem_item)}): " + ", ".join(sem_item), "BLOQUEADA",
             "quantidade apurada e lançada como PENDENTE, fora do valor (não é R$ 0 contratual)", None, "D-50")
+    if extra:
+        add(f"Serviços sem item no contrato ({len(extra)}): " + ", ".join(extra), "BLOQUEADA",
+            "quantidade apurada e lançada como PENDENTE (EXTRACONTRATUAL), fora do valor, até a Caesb aprovar o preço "
+            "pedido no ofício", None, "D-249")
     add("Solda: verificadas e aprovadas, por tipo e DE do trecho", "CONFIRMADA",
         "PROPOSTO no item 2.2 compatível. Sem item para o tipo/DE/grupo: PENDENTE SOLDA_SEM_ITEM; nunca usa ⌈L/6⌉.",
         "BM vertical vigente; config/servicos_rede.json", "D-230 (complementa D-31)")
-    add("Assentamento MND (itens 5.16.x)", "BLOQUEADA", "PENDENTE; não é substituído pelo item de vala aberta", None, "D-52")
+    mnd = cfg.get("mnd") or {}
+    if mnd.get("status") == "CONFIRMADO":
+        fora = [k for k in mnd["itens"].values() if not S._bm_item(conn, k)]
+        add("Assentamento MND → " + ", ".join(f"DE {de}: {k}" for de, k in mnd["itens"].items()),
+            "VÍNCULO INCOMPLETO" if fora else "CONFIRMADA",
+            (f"item(ns) {', '.join(fora)} fora do BM vigente: PENDENTE" if fora else
+             "perfuração direcional proposta pelo OK interno; outro DE sem item fica PENDENTE (não vira item de vala)"),
+            mnd.get("nota"), "D-238")
+    else:
+        add("Assentamento MND (itens 5.16.x)", "BLOQUEADA", "PENDENTE; não é substituído pelo item de vala aberta", None, "D-52")
     add("Material: categorias do SL0327 e regime de faturamento (inclui conexões PEAD)", "BLOQUEADA",
         "nenhum material entra em valor; nenhum percentual (80/20 ou outro) é aplicado; recebido ≠ faturável", None, "D-53 · D-54")
     rec = cfg["recomposicao"]
-    add(f"Recomposição calçada/asfalto → {', '.join(rec['itens_por_tipo'].values())}",
-        "CONFIRMADA" if rec["status"] == "CONFIRMADO" else "BLOQUEADA",
-        "lançada na gaveta 4 só depois do OK interno" + ("" if rec["status"] == "CONFIRMADO" else "; item A CONFIRMAR: PENDENTE"),
-        None, None if rec["status"] == "CONFIRMADO" else "D-50")
+    if rec["status"] == "CONFIRMADO":
+        chaves = [rec["itens_por_tipo"]["CALÇADA"]] + rec.get("asfalto", {}).get("area_m2", []) + [rec["itens_por_tipo"]["ASFALTO"]]
+        fora = [k for k in chaves if not S._bm_item(conn, k)]
+        add("Recomposição: calçada em m² no " + rec["itens_por_tipo"]["CALÇADA"] + "; asfalto em m² no "
+            + " e no ".join(rec.get("asfalto", {}).get("area_m2", [])) + " e m² × espessura no " + rec["itens_por_tipo"]["ASFALTO"],
+            "VÍNCULO INCOMPLETO" if fora else "CONFIRMADA",
+            (f"item(ns) {', '.join(fora)} fora do BM vigente: PENDENTE" if fora else
+             "gaveta 4, depois do OK interno; até a quantidade do contrato, o excedente fica PENDENTE (EXCEDE_CONTRATO)"),
+            rec.get("nota"), "D-250")
+    else:
+        add(f"Recomposição calçada/asfalto → {', '.join(rec['itens_por_tipo'].values())}", "BLOQUEADA",
+            "lançada na gaveta 4 só depois do OK interno; item A CONFIRMAR: PENDENTE", None, "D-50")
     add(f"Cadastro → {cfg['cadastro']['item']} pela extensão do trecho, na aprovação GDOC (memorando ESET)", "PROVISÓRIA",
         "gaveta 3, só na medição de TESTE", cfg["cadastro"].get("nota"), "D-58")
     add("Rede medida por intervalo dentro do mês", "PROVISÓRIA",

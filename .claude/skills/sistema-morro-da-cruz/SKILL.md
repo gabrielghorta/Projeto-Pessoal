@@ -34,7 +34,7 @@ na seção "Assistente" de `references/webapp.md`.
 
 ## 1. Estado atual (18/11/2026)
 
-- **Dados oficiais e regras da medição (D-231 a D-249, 18/11/2026):** o responsável aprovou o CTRL-02 (assinado pelo
+- **Dados oficiais e regras da medição (D-231 a D-250, 18/11/2026):** o responsável aprovou o CTRL-02 (assinado pelo
   cargo) e respondeu as decisões da medição. A §41 de `morro-da-cruz/docs/DECISOES_PENDENTES.md` diz o que já está no
   sistema e o que falta implementar. A troca do site para o banco oficial está em `morro-da-cruz/docs/NUVEM.md` §3. Os
   usuários e as equipes são recriados à mão, e nenhum lançamento de teste passa para o oficial. Quando o servidor abre
@@ -113,7 +113,7 @@ na seção "Assistente" de `references/webapp.md`.
   RM da medição escolhida em PDF (capítulos do Lago Sul, visual do relatório de conexões, tudo do banco; o que falta sai
   PENDENTE), no lugar da planilha. `relatorio_mensal.py` e `pdf_simples.py`.
 - **Banco no site:** o oficial (`dados/morro_da_cruz.db`) depois da troca de 18/11/2026 (D-231). Antes disso, o de demonstração (`dados_demo/`, faixa DEMONSTRAÇÃO).
-- **Medição:** só de TESTE (D-56) até as regras "a implementar" da §41 (D-234 a D-240, D-242, D-244, D-245, D-249) e a resposta do ofício (D-248). O pacote mensal no BM REV04 já é gerado com a marca "TESTE – NÃO OFICIAL".
+- **Medição:** só de TESTE (D-56) até as regras "a implementar" da §41 (D-235 a D-237, D-239, D-240, D-242, D-244, D-245) e a resposta do ofício (D-248). O pacote mensal no BM REV04 já é gerado com a marca "TESTE – NÃO OFICIAL".
 - **Próximos passos:** `references/historico-e-pendencias.md`.
 
 ## 2. A obra em uma página

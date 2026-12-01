@@ -123,6 +123,8 @@ def quantidades_previstas_trecho(trecho, quantidades_totais, metros, mapa):
     for s in mapa["gaveta1"]:
         if mnd and s["coluna"] != "M":
             continue                    # MND: sem serviços de vala; só o comprimento executado
+        if s.get("divisao") == "TRANSPORTE":
+            continue                    # D-249: calculado na medição pela carga confirmada × km; não é apontado
         if s["coluna"] == "M":
             q = L
         else:
