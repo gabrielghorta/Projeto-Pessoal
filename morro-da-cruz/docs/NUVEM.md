@@ -103,7 +103,9 @@ funciona igual e a tela do assistente só avisa.
    python3.13 carga_obra.py ~/carga_obra_2026-12-01.zip --por SEU_LOGIN --aplicar
    ```
    O primeiro só simula e lista o que vai entrar. O segundo faz o backup verificado e grava. Se algo for recusado,
-   nada é gravado e a mensagem diz o motivo. Rodar de novo não duplica.
+   nada é gravado e a mensagem diz o motivo. Rodar de novo não duplica. O assentamento dos diários exige a equipe
+   cadastrada com integrantes (o pacote diz qual; `--equipe A1` troca); sem ela, entra só a escavação: crie a equipe
+   em Equipes e rode a carga de novo.
 4. Volte a **Web**, clique em **Enable** e depois em **Reload**.
 
 **O que acontece com o banco de teste:**
