@@ -1226,7 +1226,18 @@ async function enviarEsteira(ev) {
 }
 
 /* ---------------------------------------------------------------- 5. medição */
+// D-252: as medições que a Caesb já fez fora do sistema (a aprovada e a provisória), item a item do BM
+async function carregarMedCaesb() {
+  const ms = await api('/api/medicoes-caesb').catch(() => []), box = $('#medCaesb');
+  box.hidden = !ms.length;
+  box.innerHTML = ms.length ? `<h3>Medições da Caesb</h3><p class="vazio" style="margin:0 0 8px">Feitas pela Caesb fora do sistema, com as quantidades e os valores do BM da medição (sem BDI e sem o K). Não entram na medição de teste.</p>`
+    + ms.map(m => `<details class="nota-mais"><summary><b>${esc(m.numero)}ª medição</b> · ${esc(dataBR(m.periodo_ini))} a ${esc(dataBR(m.periodo_fim))} · <span class="chip ${m.situacao === 'APROVADA' ? 'verde' : 'amarelo'}">${esc(m.situacao_nome)}</span> · ${brl(m.valor)} · ${m.itens.length} itens</summary>
+      <div class="tabela-rolavel"><table><tr><th>Item</th><th>Descrição</th><th class="n">Quantidade</th><th class="n">Valor</th></tr>
+      ${m.itens.map(i => `<tr><td>${esc(i.item)}</td><td>${esc(String(i.descricao || '').slice(0, 90))}</td><td class="n">${nf(i.quantidade, 2)} ${esc(i.unidade || '')}</td><td class="n">${brl(i.valor)}</td></tr>`).join('')}</table></div>
+      <p class="vazio" style="margin:6px 0 0">Fonte: ${esc(m.fonte)}</p></details>`).join('') : '';
+}
 async function carregarMedicoes() {
+  carregarMedCaesb();
   const ms = await api('/api/medicoes');
   if (!ms.length) carregarCaminhoMedicao(null);
   const sel = $('#medSel'), atual = sel.value;

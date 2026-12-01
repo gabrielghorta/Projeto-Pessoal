@@ -750,6 +750,7 @@ label.nota-confere:has(input:checked) { border-color: var(--verde); background: 
 /* o trecho escolhido no apontamento: as tabelas de etapas rolam dentro do quadro, sem alargar a página no celular */
 #apAlvo { min-width: 0; }
 #apAlvo table { display: block; max-width: 100%; overflow-x: auto; }
+#medCaesb .tabela-rolavel { max-width: 100%; overflow-x: auto; }
 /* a faixa de frentes do Dados da obra no celular: uma linha que rola de lado */
 @media (max-width: 760px) {
   .pln-frentes { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; padding-bottom: 4px; }

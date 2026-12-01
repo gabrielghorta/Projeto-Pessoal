@@ -92,6 +92,20 @@ funciona igual e a tela do assistente só avisa.
 4. Volte a **Web**, clique em **Enable** e depois no botão verde **Reload**.
 5. Entre no link com o administrador novo. A faixa DEMONSTRAÇÃO não aparece mais. Cadastre os usuários e as equipes, com integrantes e máquinas, em Administrativo.
 
+**Carga dos dados reais (D-251), com o banco oficial no ar:**
+1. Em **Files**, envie o pacote da carga (o `.zip` que eu mando na conversa) para a sua pasta inicial. Ele tem dados
+   reais: não coloque no Git.
+2. Abra **Web** e clique em **Disable**.
+3. Em **Consoles** → **Bash**, cole, uma linha de cada vez (troque `SEU_LOGIN` pelo seu login de administrador):
+   ```
+   cd ~/Projeto-Pessoal/morro-da-cruz
+   python3.13 carga_obra.py ~/carga_obra_2026-12-01.zip --por SEU_LOGIN
+   python3.13 carga_obra.py ~/carga_obra_2026-12-01.zip --por SEU_LOGIN --aplicar
+   ```
+   O primeiro só simula e lista o que vai entrar. O segundo faz o backup verificado e grava. Se algo for recusado,
+   nada é gravado e a mensagem diz o motivo. Rodar de novo não duplica.
+4. Volte a **Web**, clique em **Enable** e depois em **Reload**.
+
 **O que acontece com o banco de teste:**
 - Ele continua no disco, em `dados_demo/`, mas o site não abre mais esse banco.
 - O que o navegador de cada pessoa guardou do banco de teste (rascunhos do assistente e páginas das listas) é apagado sozinho na primeira entrada no banco oficial. O tema e as camadas do mapa ficam.
