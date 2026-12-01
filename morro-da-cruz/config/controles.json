@@ -92,9 +92,9 @@
       },
       "origem_dos_valores": "Os mesmos valores do CTRL-01: o BM REV04 de 04/11/2026 só muda as colunas de identificação da Ankara (principal B a L, vertical F a P) em 23 itens (D-203, docs/BM_REVISAO_IDENTIFICACAO_04-11-2026.md); códigos, unidades, quantidades, preços e fórmulas são os do CTRL-01, e a contagem 432 Vertical / 347 Juntada não muda. Contagens do pacote de 15/10/2026 (EVIDÊNCIAS REV08: 1.191 grupos; 06.1: 1.436 trechos / 110.686,03 m; BM REV04: 432 Vertical / 347 Juntada; MV-11, VTF-12, VTF-16 sem posição) e unidades por item da Juntada conferidas na auditoria independente de 15/10/2026 (UN 6.051 · M 73 linhas = 72,95 m · PÇ 54 · 361 pendentes).",
       "aprovacao": {
-        "status": "PENDENTE",
-        "por": null,
-        "em": null
+        "status": "APROVADO",
+        "por": "Engenharia – responsável pela obra",
+        "em": "2026-11-18"
       }
     }
   ]

@@ -8,6 +8,7 @@ Pulados quando as planilhas não estão presentes. Conferem conteúdo e vínculo
   * restauração com banco em WAL e fotos;
   * decisões só no escopo explícito (DF-05) e MND sem bloqueio de vala no detalhe.
 """
+import copy
 import json
 import os
 import shutil
@@ -99,19 +100,26 @@ class BaseReal(unittest.TestCase):
         mudou = sorted(t for t in antes if antes[t] != depois[t])
         self.assertEqual(mudou, ["importacoes"])                 # só o registro da própria importação
 
+    def test_conjunto_real_vigente_completo_e_aprovado(self):
+        """D-231 (18/11/2026): o CTRL-02, dos arquivos de hoje em planilhas/, foi aprovado pelo responsável."""
+        estrutura, aprovacao = I.validar_controle(controle_atual(CFG), "REAL")
+        self.assertEqual((estrutura, aprovacao), ([], []))
+
     def test_perfil_real_sem_aprovacao_simula_mas_nao_aplica(self):
-        estrutura, aprovacao = I.validar_controle(CFG["controles"][0], "REAL")
+        cfg = copy.deepcopy(CFG)                                         # o mesmo conjunto real, com a aprovação retirada
+        vigente = controle_atual(cfg)
+        vigente["aprovacao"] = {"status": "PENDENTE", "por": None, "em": None}
+        estrutura, aprovacao = I.validar_controle(vigente, "REAL")
         self.assertEqual(estrutura, [])                                  # conjunto real completo
-        if not aprovacao:
-            self.skipTest("o conjunto real já foi aprovado pelo usuário")
+        self.assertTrue(aprovacao)
         self.copia()
         antes = backup.conteudo(self.db)
-        sim = importar.simular(self.db, I.DIR_PLANILHAS, cfg=CFG, dir_relatorios=self.rels)
+        sim = importar.simular(self.db, I.DIR_PLANILHAS, cfg=cfg, dir_relatorios=self.rels)
         self.assertEqual(sim["status"], "SIMULADA_SEM_CONTROLE_APROVADO")
         self.assertFalse(sim["auditoria"]["contagens_ok"])
         self.assertTrue(all(c["ok"] for c in sim["auditoria"]["contagens"].values()))   # valores conferem, sem confirmação
         with self.assertRaises(importar.ImportacaoReprovada) as cm:
-            importar.aplicar(self.db, I.DIR_PLANILHAS, cfg=CFG, dir_relatorios=self.rels)
+            importar.aplicar(self.db, I.DIR_PLANILHAS, cfg=cfg, dir_relatorios=self.rels)
         self.assertIn("CONTROLE_SEM_APROVACAO", [b["tipo"] for b in cm.exception.relatorio["bloqueios"]])
         self.assertEqual(backup.conteudo(self.db), antes)
 

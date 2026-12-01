@@ -154,12 +154,15 @@ repetida é recusada. Conferir é marcar cada linha; quem digitou a nota não co
 em Estoque › Receber. Não existe aprovação da nota (D-175). Fornecedores têm página própria.
 
 ## Medição
-<!-- palavras: medicao medir bm boletim gaveta gavetas conferencia teto restricao base custo pacote fechar fechamento proposta pendente parada | tela: medicao/mes | botao: Medição | telas: medicao -->
+<!-- palavras: medicao medir bm boletim gaveta gavetas conferencia teto restricao base custo pacote fechar fechamento proposta pendente parada recomposicao asfalto calcada transporte bota-fora tapume placa mnd extracontratual | tela: medicao/mes | botao: Medição | telas: medicao -->
 Administrativo › Medição, só de TESTE por enquanto (D-56). Entra pelas gavetas: 1 serviços dos trechos e nós (no OK
 interno), 2 materiais (bloqueada até a matriz de regimes), 3 cadastro aprovado no GDOC, 4 recomposição, 5 apropriação
 direta. Proposto entra no valor; pendente fica fora, com o motivo. Fechar exige a conferência interna conforme e
 justificativa no item acima de 100 % do contrato; fechada, a medição é congelada e o estorno não a desfaz. O pacote sai
 no próprio BM oficial. “Medível com restrição” mostra o que está parado e o que libera.
+Serviços de vala com item (D-249): o transporte é a carga × 44,85 km até a URE da Estrutural; tapume e placa só até a
+quantidade do contrato. Sondagem, sinalização noturna e passadiços ficam pendentes até a Caesb aprovar o preço. MND de
+DE 63 entra no 5.16.7. Recomposição (D-250): calçada em m²; asfalto em m² e espessura, na ficha do trecho depois do OK.
 
 ## Equipes
 <!-- palavras: equipe equipes integrante integrantes maquina maquinas criar histograma funcionario empreiteiro ankara | tela: equipes/integrantes | botao: Equipes | telas: equipes | permissao: equipes -->

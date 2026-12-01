@@ -2016,15 +2016,94 @@ def item_a_aprovar(conn, bm):
     return bm["codigo_caesb"] or "sem código"
 
 
+ESCAV_ATE_1_5 = ("AU", "AW", "AY")            # escavação manual e mecanizada (1ª e 2ª cat.) até 1,5 m, colunas da 06.1
+ESCAV_1_5_A_3 = ("AV", "AX", "AZ")            # as mesmas de 1,5 a 3,0 m
+
+
+def config_servico(servico):
+    return next((s for s in mapa_servicos()["gaveta1"] if s["servico"] == servico), None)
+
+
+def divisao_profundidade(trecho):
+    """(fração até 1,5 m, fração de 1,5 a 3,0 m) do trecho, pela escavação da própria 06.1 (D-249). Sem escavação nas
+    colunas, decide a profundidade do trecho."""
+    try:
+        q = json.loads(trecho.get("quantidades") or "{}")
+    except (TypeError, ValueError):
+        q = {}
+    num = lambda k: float(q.get(k) or 0)
+    ate, funda = sum(num(k) for k in ESCAV_ATE_1_5), sum(num(k) for k in ESCAV_1_5_A_3)
+    if ate + funda > 0:
+        return ate / (ate + funda), funda / (ate + funda)
+    return (1.0, 0.0) if float(trecho.get("profundidade_m") or 0) <= 1.5 else (0.0, 1.0)
+
+
 def _itens_servico(conn, servico, trecho):
-    """[(bm_item, fração)] de um serviço da 06.1, segundo config/servicos_rede.json; [] = sem vínculo com fonte."""
-    cfg = next((s for s in mapa_servicos()["gaveta1"] if s["servico"] == servico), None)
-    if not cfg or cfg["status"] != "CONFIRMADO" or not cfg["itens"]:
+    """[(bm_item, fração)] de um serviço da 06.1, segundo config/servicos_rede.json; [] = sem vínculo com fonte.
+    A fração multiplica a quantidade do apontamento: rateio contratual (sem 'divisao'), PROFUNDIDADE ou MESMA_QUANTIDADE
+    (cada item leva a quantidade inteira)."""
+    cfg = config_servico(servico)
+    if not cfg or cfg["status"] != "CONFIRMADO" or not cfg["itens"] or cfg.get("divisao") == "TRANSPORTE":
         return []
     itens = [_bm_item(conn, k.format(codigo_bm=trecho.get("codigo_bm"))) for k in cfg["itens"]]
     if not all(itens):                   # vínculo incompleto no BM vigente: não rateia tudo no item que sobrou
         return []
+    if cfg.get("divisao") == "MESMA_QUANTIDADE":
+        return [(i, 1.0) for i in itens]
+    if cfg.get("divisao") == "PROFUNDIDADE":
+        return [(i, f) for i, f in zip(itens, divisao_profundidade(trecho)) if f > 0]
     return R.ratear(1.0, [(i, i["quantidade"] or 0) for i in itens])
+
+
+def _ja_proposto_no_item(conn, tipo_medicao, item):
+    """Quantidade PROPOSTA de um item do BM (pelo código) em todas as medições do tipo, inclusive a aberta."""
+    return conn.execute(
+        """SELECT COALESCE(SUM(l.quantidade),0) FROM medicao_lancamentos l JOIN medicoes m ON m.id=l.medicao_id
+           JOIN bm_itens b ON b.id=l.bm_item_id WHERE l.status='PROPOSTO' AND m.tipo=? AND COALESCE(l.item_congelado,b.item)=?""",
+        (tipo_medicao, item)).fetchone()[0]
+
+
+def _lancar_no_limite(conn, medicao_id, servico, bm, unidade, qtd, tipo, aid, obs=None, gaveta=1):
+    """D-249 (tapume, placa): propõe só até a quantidade do item no contrato; o excedente fica PENDENTE (EXCEDE_CONTRATO),
+    com o item, para o ofício pedir o aumento de quantidade."""
+    med = _one(conn, "SELECT tipo FROM medicoes WHERE id=?", medicao_id)
+    saldo = max(float(bm["quantidade"] or 0) - _ja_proposto_no_item(conn, med["tipo"], bm["item"]), 0.0)
+    dentro = min(qtd, saldo)
+    if dentro > TOL:
+        _lancar(conn, medicao_id, gaveta, servico, bm, unidade, dentro, tipo, aid, obs=obs)
+    if qtd - dentro > TOL:
+        _lancar(conn, medicao_id, gaveta, f"{servico} (EXCEDENTE)", bm, unidade, qtd - dentro, tipo, aid,
+                motivo=(f"passa da quantidade do contrato no item {bm['item']} ({R.fmt_num(bm['quantidade'])} {unidade}): "
+                        "fora do valor até o aumento de quantidade pedido no ofício à Caesb (D-249)"),
+                restricao="EXCEDE_CONTRATO")
+
+
+def km_bota_fora(conn, cfg):
+    """Distância fixa até o bota-fora (D-249: URE do SLU na Estrutural). A engenharia muda pelo parâmetro."""
+    try:
+        return float(parametro(conn, cfg["parametro_km"], cfg["km_padrao"]))
+    except (TypeError, ValueError):
+        return float(cfg["km_padrao"])
+
+
+def _lancar_transporte(conn, medicao_id, servs, tipo, aid):
+    """D-249: transporte = volume confirmado de carga (terra + pedra) × km até o bota-fora. Os primeiros km_faixa km no
+    1º item (5.4.23), o resto no 2º (5.4.22). A coluna BG da 06.1 (distância ao canteiro) não é usada."""
+    cfg = next((s for s in mapa_servicos()["gaveta1"] if s.get("divisao") == "TRANSPORTE"), None)
+    if not cfg or cfg["status"] != "CONFIRMADO":
+        return
+    volume = sum(x["qtd"] for x in servs if x["servico"] in cfg["de"])
+    if volume <= TOL:
+        return
+    km, faixa = km_bota_fora(conn, cfg), float(cfg["km_faixa"])
+    partes = [min(km, faixa), max(km - faixa, 0.0)]
+    obs = f"{R.fmt_num(volume)} m³ carregados × {R.fmt_num(km)} km até o bota-fora (D-249)"
+    for chave, k in zip(cfg["itens"], partes):
+        if k <= TOL:
+            continue
+        bm = _bm_item(conn, chave)
+        _lancar(conn, medicao_id, 1, cfg["servico"], bm, cfg["unidade"], volume * k, tipo, aid, obs=obs,
+                motivo=None if bm else f"item {chave} fora do BM vigente")
 
 
 def chave_parcela(tipo_medicao, gaveta, servico, alvo_tipo, alvo_id, item, unidade, nf_id=None, material_id=None):
@@ -2158,17 +2237,36 @@ def _lancar_ok(conn, a, medicao_id):
     if tipo == "TRECHO":
         mnd = a.get("metodologia") == "MND"
         for s in servs:
+            cfg = config_servico(s["servico"]) or {}
             if mnd and s["servico"] == "ASSENTAMENTO":
+                m = mapa_servicos().get("mnd") or {}
+                de = str(int(a["de_mm"])) if a.get("de_mm") else ""
+                bm = _bm_item(conn, m.get("itens", {}).get(de)) if m.get("status") == "CONFIRMADO" and m.get("itens", {}).get(de) else None
+                _lancar(conn, medicao_id, 1, s["servico"], bm, s["unidade"], s["qtd"], tipo, aid,
+                        motivo=None if bm else (f"MND DE{de or '?'}: sem item de perfuração direcional para este DE "
+                                                f"(a 06.1 traz {a.get('codigo_bm')}, de vala; não substituído)"),
+                        obs="perfuração direcional (D-238)" if bm else None)
+                continue
+            if cfg.get("divisao") == "TRANSPORTE":
+                continue                     # calculado pela carga (abaixo); a coluna BG da 06.1 não é medida
+            if cfg.get("status") == "EXTRACONTRATUAL":
                 _lancar(conn, medicao_id, 1, s["servico"], None, s["unidade"], s["qtd"], tipo, aid,
-                        motivo=f"MND: item a definir pela engenharia (a 06.1 traz {a.get('codigo_bm')}, "
-                               "de assentamento em vala; não substituído automaticamente)")
+                        motivo="sem item no contrato: preço extracontratual pedido à Caesb no ofício (D-249)",
+                        restricao="EXTRACONTRATUAL")
                 continue
             itens = _itens_servico(conn, s["servico"], a)
             if not itens:
                 _lancar(conn, medicao_id, 1, s["servico"], None, s["unidade"], s["qtd"], tipo, aid)
             for bm, frac in itens:
-                obs = "rateio pela proporção contratual (estimativa)" if len(itens) > 1 else None
-                _lancar(conn, medicao_id, 1, s["servico"], bm, s["unidade"], s["qtd"] * frac, tipo, aid, obs=obs)
+                obs = ("rateio pela proporção contratual (estimativa)" if len(itens) > 1 and not cfg.get("divisao") else
+                       f"{round(frac * 100)} % do trecho nesta faixa de profundidade (D-249)" if cfg.get("divisao") == "PROFUNDIDADE"
+                       and len(itens) > 1 else None)
+                if cfg.get("limite_contrato"):
+                    _lancar_no_limite(conn, medicao_id, s["servico"], bm, s["unidade"], s["qtd"] * frac, tipo, aid, obs=obs)
+                else:
+                    _lancar(conn, medicao_id, 1, s["servico"], bm, s["unidade"], s["qtd"] * frac, tipo, aid, obs=obs)
+        if not mnd:
+            _lancar_transporte(conn, medicao_id, servs, tipo, aid)
     else:
         codigos, por_nome = {}, {}                   # o serviço é a peça + DE; a unidade separa dois itens da mesma peça
         for i in itens_atividade(conn, aid):
@@ -2210,8 +2308,12 @@ def lancar_oks_pendentes(conn):
     return n
 
 
-def recomposicao_ok(conn, alvo_tipo, ref, tipo, quantidade, data=None):
-    """Checkbox separado: calçada/asfalto entra só quando a equipe de pavimento executar (gaveta 4)."""
+def recomposicao_ok(conn, alvo_tipo, ref, tipo, quantidade, data=None, espessura_cm=None):
+    """Checkbox separado: calçada/asfalto entra só quando a equipe de pavimento executar (gaveta 4).
+
+    D-250: calçada em m² no 5.9.3. Asfalto em m² e espessura (cm): os m² na imprimação (5.9.2) e na pintura de ligação
+    (5.9.4), e m² × espessura no concreto asfáltico (5.9.5, m³). Cada item só até a quantidade do contrato; o excedente
+    fica PENDENTE (EXCEDE_CONTRATO) para o ofício pedir o aumento."""
     data = data or RL.hoje().isoformat()
     exigir_data_ocorrida(data, "Recomposição")
     a = alvo(conn, alvo_tipo, ref, operacao=True)
@@ -2224,14 +2326,34 @@ def recomposicao_ok(conn, alvo_tipo, ref, tipo, quantidade, data=None):
     if tipo not in cfg["itens_por_tipo"]:
         raise RegraViolada("Tipo de recomposição inválido (CALÇADA ou ASFALTO).")
     if quantidade <= 0:
-        raise RegraViolada("Informe a quantidade recomposta.")
-    bm = _bm_item(conn, cfg["itens_por_tipo"][tipo]) if cfg["status"] == "CONFIRMADO" else None
+        raise RegraViolada("Informe a área recomposta, em m².")
+    confirmado = cfg["status"] == "CONFIRMADO"
+    partes = [(f"RECOMPOSIÇÃO {tipo}", cfg["itens_por_tipo"][tipo], quantidade)]
+    if confirmado and tipo == "ASFALTO" and cfg.get("asfalto"):
+        try:
+            esp = float(espessura_cm)
+        except (TypeError, ValueError):
+            raise RegraViolada("Asfalto: informe a espessura do concreto asfáltico, em cm.") from None
+        if not 0 < esp <= 20:
+            raise RegraViolada("Asfalto: espessura entre 0 e 20 cm.")
+        imp, pint = cfg["asfalto"]["area_m2"]
+        partes = [("RECOMPOSIÇÃO ASFALTO – IMPRIMAÇÃO", imp, quantidade),
+                  ("RECOMPOSIÇÃO ASFALTO – PINTURA DE LIGAÇÃO", pint, quantidade),
+                  ("RECOMPOSIÇÃO ASFALTO – CONCRETO ASFÁLTICO", cfg["asfalto"]["volume_m3"], quantidade * esp / 100)]
     med = medicao_para(conn, data)
     with transacao(conn):
         conn.execute("UPDATE execucao SET recomposicao_ok=1, recomposicao_medicao_id=? WHERE alvo_tipo=? AND alvo_id=?",
                      (med["id"], a["alvo_tipo"], a["id"]))
-        _lancar(conn, med["id"], 4, f"RECOMPOSIÇÃO {tipo}", bm, bm["unidade"] if bm else "A DEFINIR", quantidade,
-                a["alvo_tipo"], a["id"], motivo=None if bm else "item de recomposição A CONFIRMAR")
+        for servico, chave, q in partes:
+            bm = _bm_item(conn, chave) if confirmado else None
+            if bm and cfg.get("limite_contrato"):
+                _lancar_no_limite(conn, med["id"], servico, bm, bm["unidade"], q, a["alvo_tipo"], a["id"], gaveta=4,
+                                  obs=f"{R.fmt_num(quantidade)} m² × {R.fmt_num(float(espessura_cm))} cm (D-250)"
+                                  if servico.endswith("ASFÁLTICO") else None)
+            else:
+                _lancar(conn, med["id"], 4, servico, bm, bm["unidade"] if bm else "A DEFINIR", q, a["alvo_tipo"], a["id"],
+                        motivo=None if bm else ("item de recomposição A CONFIRMAR" if not confirmado
+                                                else f"item {chave} fora do BM vigente"))
 
 
 # ------------------------------------------------------------------ esteira de cadastro
@@ -2744,6 +2866,10 @@ def detalhe(conn, alvo_tipo, ref):
         d["cadastro"] = _one(conn, "SELECT * FROM cadastro WHERE trecho_id=?", aid)
         d["perfil_bloqueado"] = R.bloqueio_perfil(a)       # mesma regra do cálculo (MND não tem vala)
         d["mnd"] = a.get("metodologia") == "MND"
+        if d["mnd"]:                                       # D-238: perfuração direcional pelo DE (sem item: None)
+            m = mapa_servicos().get("mnd") or {}
+            d["item_mnd"] = (m.get("itens", {}).get(str(int(a["de_mm"]))) if m.get("status") == "CONFIRMADO" and a.get("de_mm")
+                             else None)
         d["intervalos"] = situacao_intervalos(conn, aid)
         d["complementar"] = situacao_complementar(conn, a, d["intervalos"])
         d["fases_cadastro"] = fases_cadastro(conn, a, d["intervalos"])
