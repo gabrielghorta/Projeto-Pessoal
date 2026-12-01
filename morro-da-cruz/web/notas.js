@@ -1,15 +1,14 @@
 'use strict';
 /* Notas de serviço (NS) por upload: enviar, ler, conferir cada segmento contra os trechos da obra e registrar.
  * "Ler a nota" não grava nada; o PDF e o croqui abrem no próprio navegador antes de registrar (URL.createObjectURL) e,
- * depois de registrados, pela rota /api/ns/arquivo. Cada tipo é enviado na sua aba: a NS do dia e a de serviço de obra
- * em Notas de serviço; a de topografia e a de cadastro nas abas Topografia e Cadastro de campo (montarEnvioNs). */
+ * depois de registrados, pela rota /api/ns/arquivo. A nota da equipe registra execução em um único envio; a de topografia e a de cadastro nas abas Topografia e Cadastro de campo (montarEnvioNs). */
 
-const NS_TIPOS = { TOPOGRAFIA: 'Topografia', CADASTRO: 'Cadastro de campo', SERVICO: 'Serviço de obra', EXECUCAO: 'Do dia (execução)' };
+const NS_TIPOS = { TOPOGRAFIA: 'Topografia', CADASTRO: 'Cadastro de campo', SERVICO: 'Nota de serviço', EXECUCAO: 'Nota de serviço' };
 const NS_DESC = {
   TOPOGRAFIA: 'Gera a liberação topográfica dos trechos da nota, só no que ainda não está liberado. É a primeira etapa: sem ela, a execução é recusada.',
   CADASTRO: 'Gera o cadastro de campo só sobre o que já foi executado (assentado) até a data da nota. O resto é recusado, com o que falta; '
     + 'se o assentamento até essa data for registrado depois, use "Aplicar de novo" na nota.',
-  SERVICO: 'NS de serviço de obra é o plano da zona: a nota e o croqui ficam para a equipe abrir na página NS do dia, e nada acende no mapa. O que acende o executado é a NS do dia.',
+  SERVICO: 'Nota já recebida sem execução. Use Registrar execução para aproveitar os mesmos anexos, indicando a equipe.',
 };
 const NS_ETAPA = { TOPOGRAFIA: 'liberação topográfica', CADASTRO: 'cadastro de campo' };
 const NS_SITU = { AUTOMATICO: ['automático', 'azul'], CONFIRMAR: ['confirmar', 'amarelo'], ERRO: ['erro', 'vermelho'],
@@ -22,14 +21,14 @@ const elNs = t => String(t || '').split(/\s+\(|\s+-\s+/)[0].trim() || '?';      
 const PERM_NS = { TOPOGRAFIA: 'topografia', CADASTRO: 'cadastro_campo' };     // registrar, aplicar e anular pedem também a do tipo
 const podeNs = tipo => pode('notas_servico') && (!PERM_NS[tipo] || pode(PERM_NS[tipo]));
 const linkNs = (id, qual, rot) => `<a class="btn" href="/api/ns/arquivo?id=${id}&qual=${qual}" target="_blank" rel="noopener">${rot}</a>`;
+const NS_LOCACAO_PENDENTE = ['CONFIRMAR', 'SEM_CORRESPONDENCIA', 'ERRO'];
 
 /* ---------------------------------------------------------------- a aba Notas de serviço (as do campo da obra) */
 const NS_DA_OBRA = ['EXECUCAO', 'SERVICO'];
 async function carregarNotas() {
   $$('#nsFiltro button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.nsFiltro === NSV.filtro)));
   $('#nsAnuladas').checked = NSV.anuladas;
-  if (PAGINA.notas === 'dia') { carregarNotaDia(); nsCarregarFila(); }
-  if (PAGINA.notas === 'servico') prepararEnvioNs('SERVICO');
+  if (PAGINA.notas === 'servico') await Promise.all([carregarNotaDia(), nsCarregarFila()]);
   await nsCarregarLista(NSV.filtro, '#nsLista', { anuladas: NSV.anuladas, tipos: NS_DA_OBRA });
   if (pode('notas_servico')) nsForaDeOrdem();
 }
@@ -64,7 +63,6 @@ function nsLimpar() {
 const LIMITE_LOTE = 20;
 const SIT_LOTE = { lendo: ['lendo…', 'cinza'], lida: ['lida, sem pendência', 'azul'], pronta: ['pronta para enviar', 'azul'],
   conferir: ['precisa conferir', 'amarelo'], recusada: ['recusada', 'vermelho'], registrada: ['registrada', 'verde'], repetida: ['repetida', 'cinza'] };
-const ehPlanilhaNs = a => !!a && /\.(xlsx|xls)$/i.test(a.name || '');   // a NS da topografia vem só na planilha
 const numeroNoNome = nome => { const m = /(?:N\s*\.?\s*S|NOTA)[\s._-]*0*(\d{1,4})(?!\d)/i.exec(nome || ''); return m ? +m[1] : null; };
 async function hashArquivo(arq) {          // sem https (rede local) não há crypto.subtle: nome, tamanho e data servem
   if (!(window.crypto && crypto.subtle)) return `${arq.name}|${arq.size}|${arq.lastModified}`;
@@ -77,11 +75,9 @@ function criarFilaNs(op) {
   const numeros = async arq => (await api('/api/ns/numero', { arquivo_b64: await lerOriginal(arq) }).catch(() => ({ numeros: [] }))).numeros;
   const b64 = async a => a ? { b64: await lerOriginal(a), nome: a.name } : {};
   const progresso = t => { const p = $('[data-lote-progresso]', op.caixa); if (p) p.textContent = t; };
-  // a nota principal é o PDF ou, na NS da topografia, a própria planilha (vai como planilha_b64, sem PDF)
-  const docsNs = async c => ehPlanilhaNs(c.pdf) ? { pdf: {}, pla: await b64(c.pdf) } : { pdf: await b64(c.pdf), pla: await b64(c.planilha) };
   F.adicionar = async (pdfs, croquis = [], planilhas = []) => {
     if (F.ocupado) return toast('Espere terminar o lote em andamento.', 'erro');
-    if (!pdfs.length) return toast('Escolha a nota de serviço (o PDF ou a planilha da topografia).', 'erro');
+    if (!pdfs.length) return toast('Escolha o PDF da nota de serviço.', 'erro');
     if (pdfs.length + croquis.length + planilhas.length > LIMITE_LOTE) return toast(`No máximo ${LIMITE_LOTE} arquivos por lote.`, 'erro');
     let extra; try { extra = op.extra(); } catch (e) { return toast(e.message, 'erro'); }
     F.ocupado = true; F.render();
@@ -113,7 +109,7 @@ function criarFilaNs(op) {
     c.motivo = null; c.leitura = null;
     if (c.tipo === 'EXECUCAO') { Object.assign(c, c.croqui ? { estado: 'pronta' } : { estado: 'conferir', motivo: 'falta o croqui: ligue o croqui a esta nota' }); return; }
     c.estado = 'lendo'; F.render();
-    const { pdf, pla } = await docsNs(c), cro = await b64(c.croqui);
+    const [pdf, cro, pla] = [await b64(c.pdf), await b64(c.croqui), await b64(c.planilha)];
     const r = await api('/api/ns/ler', { tipo: c.tipo, pdf_b64: pdf.b64, planilha_b64: pla.b64, croqui_b64: cro.b64, zona: c.extra.zona, pb: c.extra.pb })
       .catch(e => ({ erro: e.message }));
     if (r.erro) return Object.assign(c, { estado: 'recusada', motivo: r.erro });
@@ -132,10 +128,10 @@ function criarFilaNs(op) {
     Object.assign(c, falta.length ? { estado: 'conferir', motivo: falta.join('; ') } : { estado: 'lida' });
   };
   F.registrar = async c => {
-    const { pdf, pla } = await docsNs(c), cro = await b64(c.croqui);
+    const [pdf, cro, pla] = [await b64(c.pdf), await b64(c.croqui), await b64(c.planilha)];
     const corpo = { pdf_b64: pdf.b64, pdf_nome: pdf.nome, croqui_b64: cro.b64, croqui_nome: cro.nome, planilha_b64: pla.b64, planilha_nome: pla.nome, ...c.extra };
     try {
-      const r = c.tipo === 'EXECUCAO' ? await api('/api/ns/dia', corpo) : await api('/api/ns', { tipo: c.tipo, decisoes: c.decisoes || [], ...corpo });
+      const r = c.tipo === 'EXECUCAO' ? await api('/api/ns/execucao', corpo) : await api('/api/ns', { tipo: c.tipo, decisoes: c.decisoes || [], ...corpo });
       F.marcar(c, r);
     } catch (e) { Object.assign(c, { estado: 'recusada', motivo: e.message }); }
   };
@@ -173,7 +169,7 @@ function criarFilaNs(op) {
           <select data-ligar><option value="">ligar à nota…</option>${opcoes.map(c => `<option value="${c.id}">${esc(nomeCartao(c))} · ${esc(c.pdf.name)}</option>`).join('')}</select></div>`).join('')}</div>` : ''}
       ${F.cartoes.map(c => `<div class="registro cartao-ns" data-cartao="${c.id}"><div><b>${esc(nomeCartao(c))}</b>
           <span class="chip ${SIT_LOTE[c.estado][1]}">${SIT_LOTE[c.estado][0]}</span></div>
-        <small>${esc(c.pdf.name)} · croqui: ${c.croqui ? esc(c.croqui.name) : 'nenhum'}${ehPlanilhaNs(c.pdf) ? ' · a nota é a planilha' : ` · planilha: ${c.planilha ? esc(c.planilha.name) : 'nenhuma'}`}</small>
+        <small>${esc(c.pdf.name)} · croqui: ${c.croqui ? esc(c.croqui.name) : 'nenhum'} · planilha: ${c.planilha ? esc(c.planilha.name) : 'nenhuma'}</small>
         ${c.motivo ? `<div class="${c.estado === 'recusada' ? 'aviso problema' : 'aviso info'}">${esc(c.motivo)}</div>` : ''}${resumo(c)}
         <div class="acoes">${c.estado === 'conferir' && c.leitura && op.conferir ? '<button type="button" class="btn azul" data-conferir-cartao>Conferir</button>' : ''}
           ${['lida', 'pronta'].includes(c.estado) ? '<button type="button" class="btn" data-registrar-cartao>Registrar esta</button>' : ''}
@@ -209,9 +205,7 @@ function criarFilaNs(op) {
 async function nsConferirCartao(c, lote, lugar) {
   nsLimpar();
   const arq = async a => a ? { b64: await lerOriginal(a), nome: a.name, url: URL.createObjectURL(a) } : null;
-  const soPlanilha = ehPlanilhaNs(c.pdf);
-  NSV.envio = { tipo: c.tipo, arquivos: { pdf: soPlanilha ? null : await arq(c.pdf), croqui: await arq(c.croqui),
-    planilha: await arq(soPlanilha ? c.pdf : c.planilha) }, zona: c.extra.zona, pb: c.extra.pb };
+  NSV.envio = { tipo: c.tipo, arquivos: { pdf: await arq(c.pdf), croqui: await arq(c.croqui), planilha: await arq(c.planilha) }, zona: c.extra.zona, pb: c.extra.pb };
   NSV.leitura = c.leitura; NSV.cartao = c; NSV.lote = lote;
   const conf = $('#nsConferencia'); lugar.appendChild(conf); conf.hidden = false;
   renderNsLeitura(); if (c.leitura.contrato_ok) renderNsSegmentos();
@@ -227,10 +221,10 @@ function montarEnvioNs(caixa, tipo) {
       <form class="painel" data-perm="notas_servico">
         <h3 style="margin:0">Enviar notas de ${esc(NS_TIPOS[tipo].toLowerCase())}</h3>
         <p class="vazio" style="margin:0">${esc(NS_DESC[tipo])}</p>
-        <label>Notas de serviço (PDF, ou a planilha .xls/.xlsx da topografia; várias de uma vez, até 20 arquivos por lote)<input type="file" name="pdf" accept="application/pdf,.pdf,.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" multiple required></label>
+        <label>Notas de serviço (PDF; várias de uma vez, até 20 arquivos por lote)<input type="file" name="pdf" accept="application/pdf,.pdf" multiple required></label>
         <label>Croquis (PDF, JPG ou PNG; ${servico ? 'obrigatório no serviço de obra' : 'opcional'})<input type="file" name="croqui" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" multiple></label>
-        <label>Planilhas das notas em PDF (.xlsx ou .xls, opcional: confere a leitura do PDF)<input type="file" name="planilha" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" multiple></label>
-        <p class="vazio" style="margin:0">A NS da topografia vem como a topografia entrega: a planilha sozinha, sem o PDF. O croqui e a planilha casam com cada nota pelo número escrito neles e, na falta dele, pelo nome do arquivo (com uma nota só no lote, o croqui é dela). O que não casar aparece na fila para você ligar à nota certa.</p>
+        <label>Planilhas das notas (.xlsx ou .xls, opcional: leitura exata)<input type="file" name="planilha" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" multiple></label>
+        <p class="vazio" style="margin:0">O croqui e a planilha casam com cada nota pelo número escrito neles e, na falta dele, pelo nome do arquivo. O que não casar aparece na fila para você ligar à nota certa.</p>
         <details><summary>A nota não diz a zona ou a PB</summary>
           <div class="linha"><label>Zona<select name="zona"><option value="">a da nota</option></select></label><label>PB<input name="pb" placeholder="ex.: PB08" autocomplete="off"></label></div>
         </details>
@@ -253,10 +247,53 @@ function prepararEnvioNs(tipo) {
   const e = ENVIO_NS[tipo], z = e.form.zona;
   if (z.options.length < 2) z.innerHTML += RESUMO.frentes.filter(f => /^(Zona\d\d|ADUTORA)$/.test(f)).map(f => `<option>${esc(f)}</option>`).join('');
   $('.grade-2', e.caixa).hidden = !podeNs(tipo); $('[data-so-consulta]', e.caixa).hidden = podeNs(tipo);
+  if (tipo === 'TOPOGRAFIA') {
+    const locacao = $('[data-envio-locacao]', e.caixa);
+    locacao.hidden = !podeNs(tipo);
+    locacao.zona.innerHTML = z.innerHTML;
+    locacao.zona.options[0].textContent = 'Buscar na obra inteira';
+  }
 }
-montarEnvioNs($('#nsEnvioServico'), 'SERVICO');
 montarEnvioNs($('#topEnvio'), 'TOPOGRAFIA');
 montarEnvioNs($('#cadEnvio'), 'CADASTRO');
+
+$('#topEnvio').insertAdjacentHTML('afterbegin', `<form class="painel" data-envio-locacao hidden>
+  <h3 style="margin:0">Enviar planilha de locação</h3>
+  <p class="vazio" style="margin:0">Envie a planilha do topógrafo com os croquis. Os trechos identificados são liberados no envio.</p>
+  <div class="linha">
+    <label>Planilha de locação<input type="file" name="planilha" accept=".xls,.xlsx" required></label>
+    <label>Croquis<input type="file" name="croquis" accept=".pdf,.jpg,.jpeg,.png" multiple required></label>
+  </div>
+  <details><summary>Indicar a zona ou planta, se souber</summary>
+    <div class="linha"><label>Zona<select name="zona"><option value="">Buscar na obra inteira</option></select></label>
+      <label>PB<input name="pb" placeholder="ex.: PB08" autocomplete="off"></label></div>
+  </details>
+  <div class="acoes"><button class="btn prim">Enviar e liberar trechos</button></div>
+  <div data-locacao-resultado aria-live="polite"></div>
+</form>`);
+
+$('[data-envio-locacao]').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const f = ev.currentTarget, acaoEnviar = $('button', f), res = $('[data-locacao-resultado]', f);
+  const planilha = f.planilha.files[0], croquis = [...f.croquis.files];
+  if (!planilha || !croquis.length) return;
+  acaoEnviar.disabled = true; res.textContent = 'Lendo a planilha e os croquis…';
+  try {
+    const r = await acao(async () => api('/api/ns/locacao', { planilha_b64: await lerOriginal(planilha),
+      planilha_nome: planilha.name, croquis: await Promise.all(croquis.map(async arq => ({ nome: arq.name, croqui_b64: await lerOriginal(arq) }))),
+      zona: f.zona.value, pb: f.pb.value }));
+    f.planilha.value = f.croquis.value = '';
+    const msg = r.repetida ? 'Planilha já registrada.' : `${nf(r.gravado_m)} m liberados de ${nf(r.total_m)} m na planilha.`
+      + (r.conferir ? ` ${r.conferir} faixa(s) para identificar em Notas recebidas.` : '');
+    res.innerHTML = `<p><b>${esc(r.referencia)}</b> · ${esc(msg)}${r.pendente_m > 0 ? ` · ${mNs(r.pendente_m)} pendentes` : ''}</p>
+      ${(r.avisos || []).map(a => `<div class="aviso info">${esc(a)}</div>`).join('')}`;
+    recarregarTelaNs();
+  } catch (e) {
+    res.textContent = e.message;
+  } finally {
+    acaoEnviar.disabled = false;
+  }
+});
 
 function renderNsLeitura() {
   const r = NSV.leitura, l = r.leitura, a = NSV.envio.arquivos, res = l.resultado;
@@ -281,10 +318,9 @@ function renderNsLeitura() {
     <p style="margin:8px 0">${esc(l.titulo || '')}<br><small>${esc(l.localizacao || '')}${onde ? ` · <b>${esc(onde)}</b>${ctx.origem === 'FORMULARIO' ? ' (escolhida no formulário)' : ''}` : ''}
       · contrato ${esc(l.contrato || '—')} · total ${mNs(l.total_geral)} em ${l.grupos.length} grupo(s)</small></p>
     ${avisos.map(([c, t]) => `<div class="aviso ${c}">${t}</div>`).join('')}
-    <div class="acoes">${a.pdf ? `<a class="btn" href="${a.pdf.url}" target="_blank" rel="noopener">Abrir o PDF</a>`
-        : `<a class="btn" href="${a.planilha.url}" download="${esc(a.planilha.nome)}">Baixar a planilha</a>`}
+    <div class="acoes"><a class="btn" href="${a.pdf.url}" target="_blank" rel="noopener">Abrir o PDF</a>
       ${a.croqui ? `<a class="btn" href="${a.croqui.url}" target="_blank" rel="noopener">Abrir o croqui</a>` : ''}
-      ${a.planilha ? `<span class="chip azul">${a.pdf ? 'planilha conferida com o PDF' : 'lida da planilha'}</span>` : ''}</div>
+      ${a.planilha ? '<span class="chip azul">planilha conferida com o PDF</span>' : ''}</div>
     ${ass.length ? `<p style="margin:8px 0 0"><small>Assinaturas: ${ass.map(s => `${esc(String(s.empresa || s.rotulo || s.papel).replace(/:\s*$/, ''))}${s.nome ? ': ' + esc(s.nome) : ': sem nome'}`).join(' · ')}</small></p>` : ''}
     <details${erros.length && r.contrato_ok ? ' open' : ''}><summary>Contas da nota: ${contas.length - falhas.length} conferem${falhas.length ? `, ${falhas.length} com problema` : ''}</summary>
       <ul class="pend">${contas.map(v => `<li><span class="chip ${v.ok ? 'verde' : v.nivel === 'ERRO' ? 'vermelho' : 'amarelo'}">${v.ok ? 'confere' : v.nivel === 'ERRO' ? 'erro' : 'aviso'}</span> ${esc(v.msg)}</li>`).join('')}</ul>
@@ -337,7 +373,7 @@ function renderNsPrevia() {
   const r = NSV.leitura, tipo = NSV.envio.tipo, faltas = nsFaltas();
   let html;
   if (r.mesmo_numero && r.mesmo_numero.mesma_impressao) html = '<p>Só o arquivo da NS já registrada é trocado. Os registros dela continuam como estão.</p>';
-  else if (!NS_ETAPA[tipo]) html = '<p>Nada é gravado nos trechos: a nota e o croqui ficam para a equipe abrir em Notas de serviço, na página NS do dia.</p>';
+  else if (!NS_ETAPA[tipo]) html = '<p>Nota recebida sem execução. Use Registrar execução para aproveitar os mesmos anexos, indicando a equipe.</p>';
   else {
     let total = 0, pend = 0, ja = 0;
     const linhas = r.segmentos.filter(s => !['FORA', 'ERRO', 'SEM_CORRESPONDENCIA'].includes(nsSituacao(s))).flatMap(s => {
@@ -385,7 +421,7 @@ $('#nsSegmentos').addEventListener('click', ev => {
 });
 $('#nsRegistrar').addEventListener('click', async () => {
   const e = NSV.envio, a = e.arquivos;
-  const r = await acao(() => api('/api/ns', { tipo: e.tipo, pdf_b64: a.pdf && a.pdf.b64, pdf_nome: a.pdf && a.pdf.nome, croqui_b64: a.croqui && a.croqui.b64,
+  const r = await acao(() => api('/api/ns', { tipo: e.tipo, pdf_b64: a.pdf.b64, pdf_nome: a.pdf.nome, croqui_b64: a.croqui && a.croqui.b64,
     croqui_nome: a.croqui && a.croqui.nome, planilha_b64: a.planilha && a.planilha.b64, planilha_nome: a.planilha && a.planilha.nome,
     zona: e.zona, pb: e.pb, decisoes: Object.values(NSV.decisoes) })).catch(() => null);
   if (!r) return;
@@ -400,7 +436,8 @@ $('#nsRegistrar').addEventListener('click', async () => {
 async function nsCarregarLista(tipo, alvo, opcoes = {}) {
   const q = new URLSearchParams({ vigentes: opcoes.anuladas ? '0' : '1' }); if (tipo) q.set('tipo', tipo);
   const lista = await acao(() => api('/api/ns?' + q)).catch(() => null); if (!lista) return;
-  $(alvo).innerHTML = htmlNsLista(tipo || !opcoes.tipos ? lista : lista.filter(n => opcoes.tipos.includes(n.tipo)));
+  const visiveis = lista.filter(n => opcoes.anuladas || n.execucao_status !== 'REGISTRADA');
+  $(alvo).innerHTML = htmlNsLista(tipo || !opcoes.tipos ? visiveis : visiveis.filter(n => opcoes.tipos.includes(n.tipo)));
 }
 const situNs = n => n.segmentos.map(x => `${x.n} ${esc((NS_SITU[x.situacao] || [x.situacao])[0])}`).join(' · ');
 const driveNs = d => !d ? '' : d.status === 'ENVIADO' ? `<a href="${esc(d.drive_link || '#')}" target="_blank" rel="noopener">no Drive</a>`
@@ -411,39 +448,108 @@ function htmlNsLista(lista) {
   return tabelaHtml('<th>NS</th><th>Tipo</th><th>Onde</th><th>Data</th><th>Situação</th><th class="n">Gravou</th><th class="n">Pendente</th><th>Drive</th><th></th>',
     lista.map(n => `<tr${n.status === 'ANULADA' ? ' style="opacity:.6"' : ''}><td><b>${esc(n.referencia)}</b><br><small>${esc(n.titulo || '')}</small></td>
       <td>${esc(NS_TIPOS[n.tipo] || n.tipo)}</td><td>${esc([n.zona, n.pb, n.equipe_id && n.tipo === 'EXECUCAO' ? 'equipe ' + n.equipe_id : null].filter(Boolean).join(' · ') || '—')}</td>
-      <td>${dataBR(n.data)}</td><td>${n.status === 'ANULADA' ? `<span class="chip cinza" title="${esc(n.anulada_motivo || '')}">anulada</span>` : `<small>${situNs(n)}</small>`}</td>
+      <td>${dataBR(n.data)}</td><td>${n.status === 'ANULADA' ? `<span class="chip cinza" title="${esc(n.anulada_motivo || '')}">anulada</span>` : n.tipo === 'SERVICO' ? `<span class="chip ${n.execucao_status === 'REGISTRADA' ? 'verde' : 'amarelo'}">${n.execucao_status === 'REGISTRADA' ? 'execução registrada' : 'execução pendente'}</span>` : `<small>${situNs(n)}</small>`}</td>
       <td class="n">${NS_ETAPA[n.tipo] || n.tipo === 'EXECUCAO' ? mNs(n.aplicado_m) : '—'}</td><td class="n">${n.pendente_m > 0.001 ? `<b>${mNs(n.pendente_m)}</b>` : '—'}</td>
-      <td>${driveNs((n.drive || {}).pdf)}</td>
-      <td><div class="acoes">${linkNs(n.id, 'pdf', 'PDF')}${n.croqui_id ? linkNs(n.id, 'croqui', 'Croqui') : ''}
+      <td>${driveNs((n.drive || {})[n.arquivo_locacao ? 'planilha' : 'pdf'])}</td>
+      <td><div class="acoes">${n.pdf_id ? linkNs(n.id, 'pdf', 'PDF') : linkNs(n.id, 'planilha', 'Planilha')}${n.croqui_id ? linkNs(n.id, 'croqui', 'Croqui') : ''}
         <button type="button" class="btn" data-ns-ver="${n.id}">Ver</button>
-        ${podeNs(n.tipo) && n.status === 'REGISTRADA' && NS_ETAPA[n.tipo] && n.pendente_m > 0.001 ? `<button type="button" class="btn azul" data-ns-aplicar="${n.id}">Aplicar de novo</button>` : ''}
+        ${pode('ns_dia') && n.tipo === 'SERVICO' && n.status === 'REGISTRADA' && n.execucao_status !== 'REGISTRADA' ? `<button type="button" class="btn prim" data-ns-executar="${n.id}">Registrar execução</button>` : ''}
+        ${podeNs(n.tipo) && n.status === 'REGISTRADA' && NS_ETAPA[n.tipo] && n.segmentos.some(s => ['AUTOMATICO', 'CONFIRMADO'].includes(s.situacao) && s.pendente_m > 0.001) ? `<button type="button" class="btn azul" data-ns-aplicar="${n.id}">Aplicar de novo</button>` : ''}
         ${podeNs(n.tipo) && n.status === 'REGISTRADA' && n.tipo !== 'EXECUCAO' ? `<button type="button" class="btn" data-ns-anular="${n.id}">Anular</button>` : ''}</div></td></tr>
       <tr hidden data-ns-detalhe="${n.id}"><td colspan="9"></td></tr>`));
+}
+function nsLocacaoFaixa(fisicos) {
+  return `<div class="linha" data-locacao-faixa>
+    <label>Trecho físico<select name="fisico_id" required>
+      <option value="">Escolha o trecho no projeto</option>${fisicos.map(f => `<option value="${esc(f.id)}" data-extensao="${f.extensao_m}">
+        ${esc(f.linhas.map(nomeCompleto).join(' + '))} · ${mNs(f.extensao_m)}</option>`).join('')}
+    </select></label>
+    <label>De (m)<input name="ini_m" type="number" value="0" min="0" step="0.001" required></label>
+    <label>Até (m)<input name="fim_m" type="number" min="0" step="0.001" required></label>
+    <button type="button" class="btn" data-locacao-tirar aria-label="Retirar trecho">Retirar</button>
+  </div>`;
+}
+function nsLocacaoForm(nota, s) {
+  if (!nota.arquivo_locacao || nota.status !== 'REGISTRADA' || !podeNs('TOPOGRAFIA') || !NS_LOCACAO_PENDENTE.includes(s.situacao)) return '';
+  const opcoes = nota.opcoes_locacao || [];
+  if (!opcoes.length) return '<p class="vazio">A 06.1 não tem trechos com o mesmo diâmetro e material.</p>';
+  const sugeridos = new Set(s.candidatos.filter(c => c.situacao !== 'ERRO').map(c => c.fisico_id));
+  const fisicos = [...opcoes].sort((a, b) => Number(sugeridos.has(b.id)) - Number(sugeridos.has(a.id)));
+  const faixa = nsLocacaoFaixa(fisicos);
+  return `<details style="margin-top:8px"><summary>Vincular faixa ao mapa</summary>
+    <form data-locacao-vincular="${nota.id}" data-segmento="${s.id}">
+      <div data-locacao-faixas>${faixa}</div><template>${faixa}</template>
+      <div class="acoes"><button type="button" class="btn" data-locacao-outra>Adicionar trecho</button>
+        <button class="btn prim">Vincular e liberar</button></div>
+    </form>
+  </details>`;
 }
 async function nsVer(id, linha) {
   if (!linha.hidden) { linha.hidden = true; return; }
   const d = await acao(() => api('/api/ns/detalhe?id=' + id)).catch(() => null); if (!d) return;
   linha.hidden = false;
   $('td', linha).innerHTML = `${((d.leitura || {}).avisos_croqui || []).map(t => `<div class="aviso problema">Confira o croqui: ${esc(t)}.</div>`).join('')}
+    ${d.croquis_locacao ? `<div class="acoes">${d.croquis_locacao.map(c => linkNs(d.id, 'croqui-' + c.ordem, esc(c.nome || 'Croqui ' + c.ordem))).join('')}</div>` : ''}
     ${d.status === 'ANULADA' ? `<div class="aviso problema">Anulada por ${esc(d.anulada_por)} em ${dataBR(String(d.anulada_em).slice(0, 10))}: ${esc(d.anulada_motivo)}</div>` : ''}
-    ${d.segmentos.map(s => `<div class="registro"><div><b>${s.ordem}. ${esc(elNs(s.de))} → ${esc(elNs(s.para))} · ${mNs(s.metros_ns)} na nota</b> ${chipNs(s.situacao)}</div>
+    ${d.segmentos.map(s => `<div class="registro"><div><b>${s.ordem}. ${esc(elNs(s.de))} → ${esc(elNs(s.para))}${s.metros_ns != null ? ` · ${mNs(s.metros_ns)} na nota` : ''}</b> ${chipNs(s.situacao)}</div>
       <small>${s.linhas.length ? s.linhas.map(l => `${esc(linhaNs(l.ponto))} ${nf(l.ini_m)}–${nf(l.fim_m)} m`).join(' · ') : 'sem trecho da obra'}
         ${s.aplicado_m > 0.001 ? ` · gravado ${nf(s.aplicado_m)} m` : ''}${s.pendente_m > 0.001 ? ` · <b>pendente ${nf(s.pendente_m)} m</b>` : ''}${s.confirmado_por ? ` · conferido por ${esc(s.confirmado_por)}` : ''}</small>
-      ${[s.motivo, s.pendente, ...(s.avisos || [])].filter(Boolean).map(t => `<div><small>${esc(t)}</small></div>`).join('')}</div>`).join('') || '<p class="vazio">Sem segmentos.</p>'}
+      ${[s.motivo, s.pendente, ...(s.avisos || [])].filter(Boolean).map(t => `<div><small>${esc(t)}</small></div>`).join('')}
+      ${nsLocacaoForm(d, s)}</div>`).join('') || '<p class="vazio">Sem segmentos.</p>'}
     ${d.versoes.length ? `<p style="margin:6px 0 0"><small>Versões anteriores do arquivo: ${d.versoes.length} (guardadas, registradas em ${d.versoes.map(v => dataBR(String(v.registrada_em).slice(0, 10))).join(', ')})</small></p>` : ''}`;
 }
 document.addEventListener('click', async ev => {
+  const outra = ev.target.closest('[data-locacao-outra]'), tirar = ev.target.closest('[data-locacao-tirar]');
+  if (outra) {
+    const f = outra.form;
+    if ($$('[data-locacao-faixa]', f).length < 50) $('[data-locacao-faixas]', f).append($('template', f).content.cloneNode(true));
+    return;
+  }
+  if (tirar) {
+    if ($$('[data-locacao-faixa]', tirar.form).length > 1) tirar.closest('[data-locacao-faixa]').remove();
+    return;
+  }
   const ver = ev.target.closest('[data-ns-ver]'), apl = ev.target.closest('[data-ns-aplicar]'), anu = ev.target.closest('[data-ns-anular]');
   if (ver) return nsVer(ver.dataset.nsVer, ver.closest('table').querySelector(`[data-ns-detalhe="${ver.dataset.nsVer}"]`));
   let r = null;
   if (apl) r = await acao(() => api('/api/ns/aplicar', { ns_id: +apl.dataset.nsAplicar }), null).catch(() => null);
   if (apl && r) toast(r.gravado_m > 0.001 ? `Gravados mais ${nf(r.gravado_m)} m.${r.pendente_m > 0.001 ? ` Ainda pendentes: ${nf(r.pendente_m)} m.` : ''}`
-    : 'Nada novo a gravar: o que falta ainda não foi assentado até a data da nota.', 'ok');
+    : 'Nenhum intervalo novo foi gravado. Confira as pendências da nota.', 'ok');
   if (anu) {
     const motivo = prompt('Motivo da anulação (os registros desta nota também são anulados; nada é apagado):'); if (!motivo || !motivo.trim()) return;
     r = await acao(() => api('/api/ns/anular', { ns_id: +anu.dataset.nsAnular, motivo: motivo.trim() }), 'Nota anulada com os registros dela.').catch(() => null);
   }
   if (r) recarregarTelaNs();
+});
+
+document.addEventListener('change', ev => {
+  const s = ev.target.closest('[data-locacao-vincular] select[name=fisico_id]');
+  if (!s) return;
+  const faixa = s.closest('[data-locacao-faixa]');
+  const ext = s.selectedOptions[0].dataset.extensao || '';
+  $('input[name=ini_m]', faixa).value = '0';
+  const fim = $('input[name=fim_m]', faixa);
+  fim.value = fim.max = ext;
+});
+document.addEventListener('submit', async ev => {
+  const f = ev.target.closest('[data-locacao-vincular]');
+  if (!f) return;
+  ev.preventDefault();
+  const b = $('button[type=submit],button:not([type])', f), id = Number(f.dataset.locacaoVincular);
+  b.disabled = true;
+  try {
+    const vinculos = $$('[data-locacao-faixa]', f).map(div => ({
+      fisico_id: $('[name=fisico_id]', div).value, ini_m: $('[name=ini_m]', div).valueAsNumber, fim_m: $('[name=fim_m]', div).valueAsNumber
+    }));
+    const r = await acao(() => api('/api/ns/locacao/vincular', { ns_id: id, segmento_id: Number(f.dataset.segmento), vinculos }));
+    toast(r.repetida ? 'Esta faixa já foi vinculada.' : `${mNs(r.gravado_m)} liberados.${r.pendente_m > 0 ? ` ${mNs(r.pendente_m)} ainda pendentes.` : ''}`, 'ok');
+    recarregarCamadaMapa();
+    await carregarTopografia();
+    const linha = $(`#topNsLista [data-ns-detalhe="${id}"]`);
+    if (linha) await nsVer(id, linha);
+  } finally {
+    b.disabled = false;
+  }
 });
 $('#nsFiltro').addEventListener('click', ev => {
   const b = ev.target.closest('[data-ns-filtro]'); if (!b) return;
@@ -463,11 +569,13 @@ const podeAnularDia = n => n.status === 'REGISTRADA' && (pode('retificar_campo')
   || (pode('ns_dia') && !n.verificada && (!USUARIO.restrito_a_equipe || n.equipe_id === USUARIO.equipe_id)));
 function htmlNdNota(n) {
   const fila = n.segmentos.filter(s => s.na_fila), ja = {};
+  const faltaSupervisor = n.segmentos.some(s => (s.registros || []).some(r => r.etapa !== 'CADASTRO_CAMPO' && !r.verificado));
   n.segmentos.forEach(s => Object.entries((s.agora || {}).ja || {}).forEach(([e, m]) => { ja[e] = (ja[e] || 0) + m; }));
   const pulado = [...new Set(n.segmentos.flatMap(s => (s.agora || {}).pulado || []))];
   const onde = [n.zona, n.pb].filter(Boolean).join(' ');
   return `<div class="registro"><div><b>${esc(n.referencia)} · ${dataBR(n.data)} · equipe ${esc(n.equipe_id)}${onde && onde !== n.equipe_id ? ' · ' + esc(onde) : ''}</b>
-      ${fila.length ? `<span class="chip amarelo">${fila.length} aguardando a engenharia</span>` : '<span class="chip verde">lançada</span>'}</div>
+      ${fila.length ? `<span class="chip amarelo">${fila.length} aguardando a engenharia</span>` : ''}
+      ${faltaSupervisor ? '<span class="chip amarelo">Aguardando verificação do supervisor</span>' : !fila.length ? '<span class="chip verde">registrada</span>' : ''}</div>
     <ul class="pend">${htmlLancado(n) || '<li>Nada lançado ainda.</li>'}
       ${Object.entries(ja).map(([e, m]) => `<li>${nf(m)} m já estavam lançados (${ETAPA_DIA[e]}).</li>`).join('')}
       ${pulado.map(p => `<li>${esc(p)}.</li>`).join('')}
@@ -479,58 +587,63 @@ function htmlNdNota(n) {
 }
 
 /* ---------------------------------------------------------------- NS do dia (Notas de serviço › NS do dia: a engenharia envia pela equipe, sem digitar o que foi feito) */
-const ND = { clima: {} };
 const zonaDaEquipe = eq => /^(Zona\d\d|ADUTORA)$/.test(eq || '') ? eq : '';
 async function carregarNotaDia() {
-  const sel = $('#ndEquipe'), ver = $('#ndVerEquipe'), eqs = RESUMO.equipes.map(e => `<option value="${esc(e.id)}">${esc(e.nome)}</option>`).join('');
-  if (sel.options.length < 2) sel.innerHTML = '<option value="">Escolha a equipe</option>' + eqs;
-  if (ver.options.length < 2) ver.innerHTML = '<option value="">Todas as equipes</option>' + eqs;
+  const sel = $('#ndEquipe'), ver = $('#ndVerEquipe'), antes = sel.value, filtro = ver.value;
+  sel.innerHTML = '<option value="">Escolha a equipe</option>' + RESUMO.equipes.map(e =>
+    `<option value="${esc(e.id)}"${e.empresa && !e.integrantes ? ' disabled' : ''}>${esc(equipeRotulo(e))}${e.empresa && !e.integrantes ? ' — adicione integrantes' : ''}</option>`).join('');
+  ver.innerHTML = '<option value="">Todas as equipes</option>' + RESUMO.equipes.map(e => `<option value="${esc(e.id)}">${esc(equipeRotulo(e))}</option>`).join('');
+  if (RESUMO.equipes.some(e => e.id === antes && (!e.empresa || e.integrantes))) sel.value = antes;
+  if (RESUMO.equipes.some(e => e.id === filtro)) ver.value = filtro;
   $('#ndEnvio').hidden = !pode('ns_dia'); $('#ndSoConsulta').hidden = pode('ns_dia');    // a engenharia envia; os outros consultam (D-134)
-  chipsClima($('#fNd'));
   await ndListas();
 }
-// os dois toques do clima (manhã e tarde): na NS do dia e no Clima do dia do Lançamento do dia
-function chipsClima(form) {
-  $$('[data-turno]', form).forEach(box => { if (!box.children.length) box.innerHTML = Object.entries(RESUMO.clima)
-    .map(([k, v]) => `<button type="button" data-clima="${esc(k)}" aria-pressed="false">${esc(v)}</button>`).join(''); });
-}
-function tocarClima(ev, guardar) {
-  const b = ev.target.closest('[data-clima]'); if (!b) return;
-  const box = b.closest('[data-turno]');
-  guardar[box.dataset.turno] = b.dataset.clima;
-  $$('button', box).forEach(x => x.setAttribute('aria-pressed', String(x === b)));
-}
-// as notas do dia enviadas: a equipe e o dia escolhidos na lista; sem dia, os últimos 7
+// as notas de serviço enviadas: a equipe e o dia escolhidos na lista; sem dia, as mais recentes, sem ocultar notas antigas
 async function ndListas() {
   const eq = $('#ndVerEquipe').value, dia = $('#ndDia').value, z = zonaDaEquipe(eq);
-  const q = new URLSearchParams(dia ? { data: dia } : { desde: somarDia(hoje(), -7) });
+  const q = new URLSearchParams(dia ? { data: dia } : {});
   if (eq) q.set('equipe', eq);
   const [env, serv] = await Promise.all([api('/api/ns/dia?' + q).catch(() => null), api('/api/ns?tipo=SERVICO' + (z ? '&zona=' + z : '')).catch(() => null)]);
-  if (env) $('#ndEnviadas').innerHTML = env.slice(0, 10).map(htmlNdNota).join('') || `<p class="vazio">Nenhuma nota enviada ${dia ? 'em ' + dataBR(dia) : 'nos últimos 7 dias'}.</p>`;
-  if (serv) $('#ndServico').innerHTML = serv.slice(0, 8).map(n => `<div class="registro"><div><b>${esc(n.referencia)} · ${dataBR(n.data)}</b>
+  if (env) $('#ndEnviadas').innerHTML = env.slice(0, 20).map(htmlNdNota).join('') || `<p class="vazio">Nenhuma execução registrada ${dia ? 'em ' + dataBR(dia) : 'para esta seleção'}.</p>`;
+  if (serv) $('#ndServico').innerHTML = serv.filter(n => n.execucao_status !== 'REGISTRADA').slice(0, 20).map(n => `<div class="registro"><div><b>${esc(n.referencia)} · ${dataBR(n.data)}</b>
       <span>${esc([n.zona, n.pb].filter(Boolean).join(' '))}</span></div><small>${esc(n.titulo || '')}</small>
-      <div class="acoes" style="margin-top:6px">${linkNs(n.id, 'pdf', 'Abrir a nota')}${n.croqui_id ? linkNs(n.id, 'croqui', 'Abrir o croqui') : ''}</div></div>`).join('')
-    || '<p class="vazio">Nenhuma nota de serviço da zona.</p>';
+      <div class="acoes" style="margin-top:6px">${linkNs(n.id, 'pdf', 'Abrir a nota')}${n.croqui_id ? linkNs(n.id, 'croqui', 'Abrir o croqui') : ''}${pode('ns_dia') ? `<button type="button" class="btn prim" data-ns-executar="${n.id}">Registrar execução</button>` : ''}</div></div>`).join('')
+    || '<p class="vazio">Nenhuma nota recebida aguardando registro de execução.</p>';
 }
 $('#ndEquipe').addEventListener('change', () => { $('#ndVerEquipe').value = $('#ndEquipe').value; ndListas(); });   // enviando, a lista é a da equipe
 $('#ndVerEquipe').addEventListener('change', ndListas);
 $('#ndDia').addEventListener('change', ndListas);
-$('#fNd').addEventListener('click', ev => tocarClima(ev, ND.clima));
 // a NS do dia usa a mesma fila do envio em lote: cada nota é registrada ao enviar, e o resultado fica no cartão dela
 const ND_LOTE = criarFilaNs({ caixa: $('#ndLote'), tipo: () => 'EXECUCAO',
   extra: () => {
     const eq = $('#ndEquipe').value;
     if (!eq) throw new Error('Escolha a equipe.');
-    return { equipe_id: eq, clima: { ...ND.clima } };      // sem toque, vale o já marcado em Clima do dia (D-131)
+    return { equipe_id: eq };      // sem toque, vale o já marcado em Clima do dia (D-131)
   },
-  depois: () => { ndListas(); recarregarCamadaMapa(); driveEmSegundoPlano(); } });
+  depois: () => {
+    const datas = [...new Set(ND_LOTE.cartoes.filter(c => c.estado === 'registrada' && c.resultado).map(c => c.resultado.data))];
+    $('#ndDia').value = datas.length === 1 ? datas[0] : '';
+    ndListas(); recarregarCamadaMapa(); driveEmSegundoPlano();
+  } });
 $('#fNd').addEventListener('submit', async ev => {
   ev.preventDefault();
   const f = ev.target, bt = $('#ndEnviar'); bt.disabled = true; bt.textContent = 'Enviando…';
   try {
     await ND_LOTE.adicionar([...f.pdf.files], [...f.croqui.files], [...f.planilha.files]);
     f.pdf.value = f.croqui.value = f.planilha.value = '';
-  } finally { bt.disabled = false; bt.textContent = 'Enviar a nota do dia'; }
+  } finally { bt.disabled = false; bt.textContent = 'Registrar execução pela nota'; }
+});
+document.addEventListener('click', async ev => {
+  const b = ev.target.closest('[data-ns-executar]'); if (!b) return;
+  const equipe = $('#ndEquipe').value;
+  if (!equipe) { $('#ndEquipe').focus(); return toast('Escolha a equipe no formulário da nota antes de registrar a execução.', 'erro'); }
+  b.disabled = true;
+  try {
+    const r = await acao(() => api('/api/ns/registrar-execucao', {ns_id:+b.dataset.nsExecutar,equipe_id:equipe,clima:null}));
+    $('#ndDia').value = r.data || ''; $('#ndVerEquipe').value = equipe;
+    toast(r.fila.length ? `Execução recebida; ${r.fila.length} segmento(s) aguardam a conferência da engenharia.` : 'Execução registrada. O mapa já pode mostrar o que foi executado.', r.fila.length ? 'info' : 'ok');
+    recarregarTelaNs();
+  } finally { if (b.isConnected) b.disabled = false; }
 });
 ligarBusca($('#ndAlvo'), r => selecionarCampo(r.tipo, r.id));
 // o trecho (ou nó) das soldas e fotos é um só no Lançamento do dia, venha da busca, do apontamento sem NS ou da ficha do mapa
@@ -541,23 +654,6 @@ function ndAlvoEscolhido(nome) {
 $('#ndNoMapa').addEventListener('click', () => { abrirAba('iluminado'); toast('Toque no trecho e, na ficha, em "Lançar avanço".'); });
 
 /* ---------------------------------------------------------------- Lançamento do dia › Clima do dia (para o diário dos dias sem NS do dia) */
-const CLIMA_DIA = {};
-function carregarClimaDia() {
-  const f = $('#fClima'), sel = $('#climaEquipe');
-  if (sel.options.length < 2) sel.innerHTML = '<option value="">Escolha a equipe</option>' + RESUMO.equipes.map(e => `<option value="${esc(e.id)}">${esc(e.nome)}</option>`).join('');
-  if (USUARIO.restrito_a_equipe) { sel.value = USUARIO.equipe_id; sel.disabled = true; }
-  if (!f.data.value) f.data.value = hoje();
-  chipsClima(f);
-}
-$('#fClima').addEventListener('click', ev => tocarClima(ev, CLIMA_DIA));
-$('#fClima').addEventListener('submit', async ev => {
-  ev.preventDefault();
-  const f = ev.target, eq = $('#climaEquipe').value;
-  if (!eq) return toast('Escolha a equipe.', 'erro');
-  if (!CLIMA_DIA.MANHA || !CLIMA_DIA.TARDE) return toast('Toque no clima da manhã e no da tarde.', 'erro');
-  const r = await acao(() => api('/api/clima', { data: f.data.value, equipe_id: eq, ...CLIMA_DIA }), `Clima de ${dataBR(f.data.value)} gravado.`).catch(() => null);
-  if (r) { delete CLIMA_DIA.MANHA; delete CLIMA_DIA.TARDE; $$('[data-clima]', f).forEach(b => b.setAttribute('aria-pressed', 'false')); }
-});
 document.addEventListener('click', async ev => {
   const b = ev.target.closest('[data-nd-anular]'); if (!b) return;
   const motivo = prompt('Motivo da anulação (o que esta nota lançou também é anulado; nada é apagado):'); if (!motivo || !motivo.trim()) return;
@@ -576,7 +672,7 @@ function renderDiarioNs(lista) {
           : `<div class="croqui-pdf">Croqui em PDF. ${linkNs(n.id, 'croqui', 'Abrir o croqui')}</div>`}</figure>
       <figure><figcaption>Croqui do sistema: os trechos que o sistema entendeu da nota</figcaption>
         <svg class="croqui-sistema" data-ns="${n.id}" role="img" aria-label="Trechos lançados a partir da ${esc(n.referencia)}"></svg></figure>
-    </div>`).join('') : '<p class="vazio">Nenhuma nota do dia enviada neste dia.</p>';
+    </div>`).join('') : '<p class="vazio">Nenhuma nota de serviço enviada neste dia.</p>';
   lista.forEach(n => desenharCroquiSistema($(`svg.croqui-sistema[data-ns="${n.id}"]`), n));
 }
 // mapa pequeno com as funções do iluminado.js (obterGeral, indexar, limites, encaixar, caminho): lançado aceso, fila tracejada
@@ -597,7 +693,7 @@ async function desenharCroquiSistema(svg, n) {
     ${[...feitos].map(([p, l]) => [ix.trecho.get(p), l]).filter(([t]) => t).map(([t, l]) => `<path class="cs-lancado" stroke-width="${4 * px}" d="${caminho(t.p)}"><title>${esc(linhaNs(t.n))}: ${esc(l.join('; '))}</title></path>`).join('')}`;
 }
 
-/* ---------------------------------------------------------------- Notas de serviço: a fila "NS do dia a conferir" (engenharia) */
+/* ---------------------------------------------------------------- Notas de serviço: a fila "Notas com execução a conferir" (engenharia) */
 const candTexto = c => `${lugarNs({ linhas: [c.de] })} · ${linhaNs(c.de)} → ${linhaNs(c.para)} · ${nf(c.ini_m)}–${nf(c.fim_m)} m do trecho físico`;
 function htmlFilaSeg(n, s) {
   const cands = s.situacao === 'CONFIRMAR' && !s.fisico_id ? (s.candidatos || []) : [];
@@ -624,7 +720,7 @@ async function nsCarregarFila() {
       ${n.segmentos.filter(s => s.na_fila).map(s => htmlFilaSeg(n, s)).join('')}
       <div class="acoes" style="margin-top:8px">${linkNs(n.id, 'pdf', 'Abrir a nota')}${n.croqui_id ? linkNs(n.id, 'croqui', 'Abrir o croqui') : ''}
         <button type="button" class="btn prim" data-fila-registrar="${n.id}">Registrar o que foi conferido</button></div></div>`).join('')
-    : '<p class="vazio">Nenhuma nota do dia esperando a engenharia.</p>';
+    : '<p class="vazio">Nenhuma nota de serviço esperando a engenharia.</p>';
 }
 $('#nsFila').addEventListener('click', async ev => {
   const b = ev.target.closest('[data-fila-acao]'), reg = ev.target.closest('[data-fila-registrar]');
@@ -649,6 +745,6 @@ $('#nsFila').addEventListener('click', async ev => {
   const r = await acao(() => api('/api/ns/dia/conferir', { ns_id: id, decisoes: Object.values(NSV.fila[id] || {}) })).catch(() => null);
   if (!r) return;
   delete NSV.fila[id];
-  toast(r.fila.length ? `Registrado. Ainda aguardando: ${r.fila.length} segmento(s).` : 'Registrado: a nota do dia não tem mais nada na fila.', 'ok');
+  toast(r.fila.length ? `Registrado. Ainda aguardando: ${r.fila.length} segmento(s).` : 'Registrado: a nota de serviço não tem mais nada na fila.', 'ok');
   carregarNotas(); recarregarCamadaMapa();
 });

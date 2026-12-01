@@ -34,9 +34,11 @@ Com o BM real (REV04), os dois itens existem e a regra aparece como hipótese.
 |---|---|---|
 | Serviços com item comprovado na 06.1 (assentamento pelo código BM, escavações, esgotamento, locação) | confirmada | — |
 | Escavação mecanizada em dois itens (rateio) | hipótese (impede a oficial) | D-51 |
-| 14 serviços sem item comprovado; recomposição com item A CONFIRMAR | bloqueada (PENDENTE, fora do valor) | D-50 |
-| Solda | bloqueada (PENDENTE com as aprovadas) | D-31 |
-| Assentamento MND | bloqueada (sem substituir por vala) | D-52 |
+| 14 serviços da 06.1 (lastro, aterro, reaterro, carga, escoramento, transporte, tapume, placa) | confirmada: item de cada um, divisão por profundidade, mesma quantidade na carga e no espalhamento, transporte = carga × 44,85 km, tapume e placa até a quantidade do contrato | D-249 |
+| Furo de sondagem, sinalização noturna e passadiços | bloqueada (PENDENTE EXTRACONTRATUAL, fora do valor, até o preço pedido no ofício) | D-249 |
+| Recomposição | confirmada: calçada em m² no 5.9.3; asfalto em m² no 5.9.2 e no 5.9.4 e m² × espessura no 5.9.5; até a quantidade do contrato | D-250 |
+| Solda | verificadas e aprovadas no item contratual compatível; combinações sem item ficam PENDENTES | D-230 (complementa D-31) |
+| Assentamento MND | confirmada: DE 63 no 5.16.7 (perfuração direcional); outro DE sem item fica PENDENTE | D-238 |
 | Material: categorias e regime | bloqueada | D-53, D-54 |
 | Cadastro na aprovação GDOC (ESET) | provisória | D-58 |
 | Medir por intervalo | provisória (só trecho completo) | D-30 |
@@ -149,11 +151,11 @@ Testes: `tests/test_apropriacao.py` (`TestMedicao`, `TestSituacao`, `TestMigraca
   - histórico com as 3 conferências;
   - conferir depois de fechada: recusado.
 - **Regras:**
-  - D-31, D-50, D-52, D-53·D-54, D-56 e D-16 bloqueadas;
+  - D-53·D-54, D-56 e D-16 bloqueadas; serviços extracontratuais (D-249) bloqueados; recomposição (D-250) com vínculo incompleto no BM sintético;
   - D-55 e D-57 hipóteses;
   - D-51 com vínculo incompleto no BM sintético;
   - "nenhum percentual (80/20 ou outro)";
-  - MND fica PENDENTE sem item;
+  - MND de DE 63 proposto no 5.16.7 (D-238); com o BM sintético, sem o item, vínculo incompleto;
   - OFICIAL recusada.
 - **Migração v12 → v13:**
   - duplicidade antiga preservada (sem chave);
@@ -261,3 +263,22 @@ aviso se o do sistema for outro (D-155). Item novo (fora do BM) não cabe no mod
 - Total do BM e valor da apropriação pelo ROUND do Excel; "CT 10.239/2026" lido como 10239/2026.
 - Apropriação antiga num item retirado do BM não trava mais a sincronização.
 - Detalhes: `CORRECOES_REVISAO_30-10-2026.md`.
+
+
+Atualização em 05/11/2026 (D-215 a D-217, v26): Interferências e chuva substitui a página de clima; sem chuva é
+premissa explícita, sem observação fabricada. Apropriação calcula m/m²/m³ por medidas e leva a conta à MC; extras
+ficam opcionais. O RM da tela Relatórios sai em DOCX editável, com os mesmos dados e totais. Histórico e medição
+fechada preservados. Guia: `CAMPO_MEMORIA_RM_WORD.md`.
+
+
+## Memória dimensional e Word revisados (06/11/2026, D-218)
+
+A MC passa a receber medidas nas colunas: m² em T/U/W; m³ em I/J/T/U/W; repetições em K quando necessárias.
+Referência de uma linha por parte, sem cortar a conta; quantidade não medida em linha negativa explícita.
+Arredondamento dimensional e total antigo sem dimensões são identificados, sem fabricar altura/largura.
+Folhas com estacas, ADM, fotos e fórmulas de ligação ao vertical/juntada preservadas. Json dimensional v2 lê v1;
+sem mudança do esquema v26. Extras da apropriação continuam opcionais.
+
+O RM Word usa o mesmo total do pacote e complementa o conteúdo em `relatorio_word.py`, sem modificar o PDF.
+Roteiros semanais só para serviço registrado, com estacas e DN. Locação e execução medidas conciliadas com as
+linhas PROPOSTO; produção física continua identificada nas semanas. Guia `CAMPO_MEMORIA_RM_WORD.md`.

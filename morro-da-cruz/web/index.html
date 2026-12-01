@@ -26,6 +26,7 @@
   </div>
   <div class="rail-itens">
       <button type="button" class="rail-item" data-tela="inicio" title="Início"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M3 11l9-8 9 8M5 10v10h5v-6h4v6h5V10"/></svg><span class="rail-rot">Início</span></button>
+      <button type="button" class="rail-item" data-tela="assistente" title="Assistente"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4zM8 9h8M8 12.5h5"/></svg><span class="rail-rot">Assistente</span></button>
       <div class="rail-div" aria-hidden="true"></div>
       <button type="button" class="rail-item" data-tela="iluminado" title="Mapa iluminado"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 4L3 6v14l6-2 6 2 6-2V4l-6 2-6-2zM9 4v14M15 6v14"/></svg><span class="rail-rot">Mapa iluminado</span></button>
       <button type="button" class="rail-item rail-grupo" data-grupo="administrativo" title="Administrativo"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 8h16v11H4zM9 8V5h6v3M4 13h16"/></svg><span class="rail-rot">Administrativo</span></button>
@@ -48,6 +49,7 @@
         <button type="button" class="rail-item sub" data-tela="notas" title="Notas de serviço"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h9l4 4v14H6zM15 3v4h4M9 12h7M9 16h7M9 8h3"/></svg><span class="rail-rot">Notas de serviço</span></button>
         <button type="button" class="rail-item sub" data-tela="diario" title="Diário de obra"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M6 3h12v18H6zM9 7h6M9 11h6M9 15h4"/></svg><span class="rail-rot">Diário de obra</span></button>
       </div>
+      <button type="button" class="rail-item" data-tela="fiscalizacao" title="Fiscalização"><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3l8 3v6c0 5-8 9-8 9s-8-4-8-9V6zM8 12l3 3 5-6"/></svg><span class="rail-rot">Fiscalização</span><span id="fiscalContador" class="fiscal-contador" hidden aria-label="Pendências da fiscalização"></span></button>
   </div>
   <div class="rail-pe">
     <div class="rail-quem"><span class="avatar" id="railAvatar" aria-hidden="true"></span><span class="rail-rot"><b id="quemNome"></b><small id="quemPerfil"></small></span></div>
@@ -83,6 +85,7 @@
         <section class="inicio-menu">
           <div class="inicio-titulo"><svg class="a-grande" role="img" aria-label="Ankara Engenharia"><use href="#logoA"/></svg><h1>Morro<br>da Cruz</h1></div>
           <p class="inicio-desc" id="inicioDesc">Rede de água em São Sebastião (DF) para a Caesb.</p>
+          <button type="button" class="btn prim grande inicio-assistente" data-tela="assistente">O que você quer fazer?</button>
           <h2>Menu</h2>
           <div class="menu-lista" id="menuLista"></div>
         </section>
@@ -94,11 +97,35 @@
     </div>
   </section>
 
+  <!-- ======================================================= ASSISTENTE (a IA conversacional, D-219) -->
+  <section class="aba" id="aba-assistente">
+    <div class="ia">
+      <div class="ia-conversar">
+        <header class="cab-tela"><h1>O que você quer fazer?</h1>
+          <p>Escreva ou fale do seu jeito: tirar uma dúvida, pedir material, relatar chuva ou interferência, lançar um serviço. O assistente monta o rascunho; você confere e grava.</p></header>
+        <div class="ia-conversa" id="iaConversa" aria-live="polite" aria-label="Conversa com o assistente"></div>
+        <div class="ia-botoes" id="iaBotoes" role="group" aria-label="Opções"></div>
+        <div id="iaAviso" class="aviso info" role="status" hidden></div>
+        <form id="iaForm" class="ia-entrada">
+          <label class="ia-rotulo" for="iaTexto">Sua mensagem</label>
+          <textarea id="iaTexto" rows="2" maxlength="1200" placeholder="Ex.: preciso de 20 luvas de 110 na Zona 3"></textarea>
+          <div class="ia-entrada-acoes">
+            <button type="button" class="btn-icone ia-mic" id="iaMic" aria-pressed="false" aria-label="Falar" title="Falar" hidden><svg aria-hidden="true" viewBox="0 0 24 24"><path d="M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3M8.5 21h7"/></svg></button>
+            <button class="btn prim" id="iaEnviar">Enviar</button>
+          </div>
+        </form>
+        <div class="acoes ia-pe"><button type="button" class="btn-texto" id="iaNova" hidden>Começar conversa nova</button>
+          <span class="vazio">O assistente usa um serviço gratuito de IA: a mensagem sai do sistema para ser interpretada. Não escreva dados pessoais. A conversa some ao recarregar a página; o rascunho e o que você digitou ficam.</span></div>
+      </div>
+      <div class="painel ia-rascunho" id="iaRascunho" aria-live="polite" hidden></div>
+    </div>
+  </section>
+
   <!-- ======================================================= MAPA ILUMINADO -->
   <section class="aba" id="aba-iluminado">
     <header class="cab-tela"><h1>Mapa iluminado</h1><p>Onde cada equipe está e em que etapa está cada trecho.</p></header>
     <div class="ilu" id="ilu">
-      <svg id="iluSvg" role="img" aria-label="Mapa iluminado da obra: satélite, zonas, situação dos trechos e equipes"></svg>
+      <svg id="iluSvg" role="img" aria-label="Mapa iluminado da obra: ruas, zonas, canteiro, situação dos trechos e equipes"></svg>
       <div class="ilu-ferr" id="iluFerr">
         <div class="ilu-bloco"><button type="button" class="ilu-bt" data-pop="situacao" aria-expanded="false">Situação</button><div class="ilu-pop" id="popSituacao" hidden></div></div>
         <div class="ilu-bloco"><button type="button" class="ilu-bt" data-pop="zonas" aria-expanded="false">Zonas</button><div class="ilu-pop" id="popZonas" hidden></div></div>
@@ -117,9 +144,28 @@
     </div>
   </section>
 
+  <!-- ======================================================= FISCALIZAÇÃO -->
+  <section class="aba" id="aba-fiscalizacao">
+    <header class="cab-tela"><h1>Fiscalização</h1><p>Aceite prévio da Caesb, linha a linha da medição.</p></header>
+    <div class="aviso info fiscal-aviso">Aceite prévio da fiscalização. O documento oficial é o BM assinado e protocolado.</div>
+    <div class="linha fiscal-seletor"><label>Medição<select id="fiscalMedicao" aria-label="Medição da fiscalização"></select></label><span id="fiscalEstado" class="chip"></span></div>
+    <div class="abas-chip grandes paginas-aba" role="group" aria-label="Páginas da Fiscalização"></div>
+    <div id="fiscalVazio" class="vazio" hidden></div>
+    <div data-pagina="painel" hidden><div id="fiscalKpis" class="kpis"></div><div class="painel"><h3>Por item do BM</h3><div id="fiscalItens"></div></div><div id="fiscalEmails" class="fiscal-email"></div></div>
+    <div data-pagina="pronto" hidden>
+      <div class="painel fiscal-envio" data-perm="fiscalizacao_enviar"><h3>Pronto para medir</h3><p class="vazio">OK interno da Ankara. Do maior para o menor valor, com BDI e K. A administração local entra proporcionalmente.</p>
+        <div class="fiscal-enviar"><label>Observação do envio (opcional)<textarea id="fiscalObs" rows="2" maxlength="4000"></textarea></label><div class="acoes"><b id="fiscalTotalSelecionado">R$ 0,00 selecionados</b><button type="button" class="btn prim" id="fiscalEnviar" data-perm="fiscalizacao_enviar">Enviar à fiscalização</button></div></div>
+        <label class="fiscal-selecao"><input type="checkbox" id="fiscalSelecionarProntas"> Selecionar todas as prontas</label>
+        <div id="fiscalProntas" class="fiscal-lista"></div>
+      </div><div class="painel"><h3>Ainda não dá para enviar</h3><div id="fiscalPendentes"></div></div>
+    </div>
+    <div data-pagina="aprovar" hidden><div class="painel"><h3>Para aprovar</h3><p id="fiscalAprovarDescricao" class="vazio"></p><div id="fiscalAceiteLote" class="acoes" data-perm="fiscalizacao_responder"><label class="fiscal-selecao"><input type="checkbox" id="fiscalSelecionarPendentes"> Selecionar todas</label><button type="button" class="btn prim" id="fiscalAceitarSelecionadas" data-perm="fiscalizacao_responder">Aceitar selecionadas</button></div><div id="fiscalAprovar" class="fiscal-lista"></div></div></div>
+    <div data-pagina="historico" hidden><div class="painel"><h3 id="fiscalRetornoTitulo">Recusadas e ajustes</h3><div id="fiscalRetornos" class="fiscal-lista"></div></div><div class="painel"><h3>Histórico de decisões</h3><p class="vazio">Nome, perfil e horário de Brasília. As decisões anteriores permanecem registradas.</p><ol id="fiscalHistorico" class="fiscal-historico"></ol></div></div>
+  </section>
+
   <!-- ======================================================= EXECUÇÃO: LANÇAMENTO DO DIA (o lançamento solto, sem nota de serviço) -->
   <section class="aba" id="aba-campo">
-    <header class="cab-tela"><h1>Lançamento do dia</h1><p>Lançamentos sem nota de serviço. A NS do dia é enviada em Execução › Notas de serviço.</p></header>
+    <header class="cab-tela"><h1>Lançamento do dia</h1><p>Lançamentos sem nota de serviço. Para registrar a execução pela nota, use Execução › Notas de serviço.</p></header>
     <div class="abas-chip grandes paginas-aba" role="group" aria-label="Páginas do Lançamento do dia" style="margin:0 0 16px"></div>
 
     <!-- apontamento à mão, sem nota do dia (só Engenharia e Administração) -->
@@ -132,10 +178,6 @@
             <label>Equipe<select name="equipe_id" class="selEquipe" required></select></label>
           </div>
           <div id="apSugestoes" aria-live="polite"></div>
-          <div class="linha">
-            <label>Clima — manhã<select name="MANHA" class="selClima" required></select></label>
-            <label>Clima — tarde<select name="TARDE" class="selClima" required></select></label>
-          </div>
           <label>Por que sem a nota do dia (obrigatório para trecho)<input name="motivo_sem_ns" placeholder="ex.: a nota do dia molhou; lançado pela caderneta do encarregado"></label>
           <label>Trecho / nó / caixa
             <div class="busca"><input name="alvo_txt" placeholder="TR001, NÓ1.8, DF-33…" autocomplete="off" required><ul hidden></ul></div>
@@ -192,17 +234,6 @@
       </div>
     </div>
 
-    <!-- clima do dia da equipe, para o diário dos dias sem nota do dia -->
-    <div data-pagina="clima" hidden>
-      <form class="painel nota-dia" id="fClima" data-perm="campo">
-        <p class="vazio" style="margin:0">O clima do dia da equipe, para o diário. A NS do dia é a fonte principal: se ela vier com o clima, vale o dela; se vier sem, vale o marcado aqui. Depois que a NS do dia chega, só a engenharia muda o clima daquele dia.</p>
-        <div class="linha"><label>Equipe<select id="climaEquipe" required></select></label><label>Dia<input type="date" name="data" required></label></div>
-        <fieldset class="clima-dia"><legend>Clima de manhã</legend><div class="chips-grandes" data-turno="MANHA" role="group" aria-label="Clima de manhã"></div></fieldset>
-        <fieldset class="clima-dia"><legend>Clima à tarde</legend><div class="chips-grandes" data-turno="TARDE" role="group" aria-label="Clima à tarde"></div></fieldset>
-        <button class="btn prim grande">Gravar o clima do dia</button>
-      </form>
-    </div>
-
     <!-- apropriação direta: lançamento sem nota de serviço, direto no item do orçamento (só Engenharia e Administração) -->
     <div id="campoApr" data-pagina="apropriacao" hidden>
       <p class="vazio" style="margin:0 0 12px">Para o que não vem por nota de serviço: o canteiro feito por uma equipe de outra obra, os gastos do canteiro e outros lançamentos avulsos. Escolha o item como no BM Vertical (grupo, material ou serviço, item) ou pela busca.</p>
@@ -227,22 +258,23 @@
               <label>Data<input type="date" name="data" required></label>
               <label>Quantidade <span id="aprUnidade"></span><input type="number" step="any" min="0" name="quantidade" required></label>
             </div>
+            <div id="aprMedidas"></div>
             <div class="linha">
               <label>Local (opcional)<select name="local_tipo" id="aprLocalTipo"><option value="">Sem local</option><option value="CANTEIRO">Canteiro</option><option value="ZONA">Zona</option><option value="TRECHO">Trecho</option><option value="ATIVIDADE">Nó ou caixa</option></select></label>
               <label id="aprZonaRot" hidden>Zona<select id="aprZona"></select></label>
               <label id="aprAlvoRot" hidden>Trecho / nó / caixa<div class="busca"><input id="aprAlvo" placeholder="TR001, NÓ1.8, DF-33…" autocomplete="off"><ul hidden></ul></div></label>
             </div>
             <div class="linha">
-              <label>Quem executou<select name="executor_tipo" id="aprExecutor" required></select></label>
+              <label>Quem executou (opcional)<select name="executor_tipo" id="aprExecutor"></select></label>
               <label id="aprEquipeRot">Equipe da obra<select name="equipe_id" id="aprEquipe"></select></label>
               <label id="aprObraRot" hidden>Obra ou contrato da Ankara<input name="executor_obra" placeholder="ex.: CT 9702/2024 — ETE Paranoá"></label>
               <label id="aprNomeRot" hidden>Equipe<input name="executor_nome" placeholder="qual equipe ou nome do terceiro"></label>
             </div>
-            <label>O que foi feito<textarea name="o_que_foi_feito" rows="2" required></textarea></label>
-            <label>Memória de cálculo da quantidade<textarea name="memoria_calculo" rows="2" required placeholder="ex.: 2 contêineres × 1 instalação"></textarea></label>
-            <label>Justificativa técnica<textarea name="justificativa" rows="2" required></textarea></label>
-            <label>Evidências: fotos, croqui ou documento (pelo menos uma)<input type="file" name="evidencias" multiple accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" required></label>
-            <p class="vazio" style="margin:0">As evidências vão para o memorial da medição (galeria de fotos/croqui e justificativa técnica) e para o Drive. Correção só por estorno, com motivo.</p>
+            <label>Descrição complementar (opcional)<textarea name="o_que_foi_feito" rows="2"></textarea></label>
+            <label>Complemento da memória (opcional)<textarea name="memoria_calculo" rows="2" placeholder="ex.: 2 contêineres × 1 instalação"></textarea></label>
+            <label>Justificativa técnica (opcional)<textarea name="justificativa" rows="2"></textarea></label>
+            <label>Evidências: fotos, croqui ou documento (opcional)<input type="file" name="evidencias" multiple accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png"></label>
+            <p class="vazio" style="margin:0">As evidências vão para o memorial da medição (galeria de fotos/croqui e justificativa técnica) e para o Drive. A data pode ser corrigida; estorno exige motivo.</p>
             <div class="acoes"><button class="btn prim grande" id="aprGravar">Gravar a apropriação</button></div>
           </form>
           <form class="painel" id="fItemNovo" data-perm="apropriacao" hidden>
@@ -287,7 +319,14 @@
 
     <!-- interferência: relatar e as registradas (era a subaba Interferências; D-199) -->
     <div data-pagina="interferencia" hidden>
-      <p class="vazio" style="margin:0 0 12px">O que impede ou atrapalha o avanço — rede existente, falta de material, chuva, acesso — e o que precisa ser corrigido.</p>
+      <div class="acoes" style="margin-bottom:12px"><button type="button" class="btn prim" id="intChoveu" data-perm="campo">Choveu</button><button type="button" class="btn" id="intGeral">Relatar outra interferência</button></div>
+      <form id="fChuvaRapida" class="painel form" data-perm="campo" hidden style="margin-bottom:16px">
+        <h3>Chuva no dia</h3>
+        <div class="linha"><label>Dia<input type="date" name="data" required></label><label>Equipe<select name="equipe_id" id="chuvaEquipe" required></select></label></div>
+        <div class="linha"><label>Quando choveu<select name="turno"><option value="MANHA">Manhã</option><option value="TARDE">Tarde</option><option value="DIA_TODO">Dia todo</option></select></label><label>Efeito<select name="clima_condicao"><option value="CHUVA_FRACA_TENDA">Chuva fraca com tenda</option><option value="PARALISADO_CHUVA">Paralisado por chuva</option><option value="VALA_ALAGADA_BOMBA">Vala alagada / bomba</option></select></label></div>
+        <label>Observação (opcional)<textarea name="descricao" rows="2"></textarea></label><div class="acoes"><button class="btn prim">Registrar chuva</button></div>
+      </form>
+      <p class="vazio" style="margin:0 0 12px">Sem chuva é o padrão. Se chover, relate aqui a equipe, o dia e o turno; o trecho é opcional para chuva. Registre também redes existentes, falta de material, acesso e outros impedimentos.</p>
       <div class="grade-2">
       <div class="painel" style="min-width:0">
         <div class="acoes" style="justify-content:space-between"><h3 style="margin:0">Registradas</h3><span id="intContagem" class="vazio" style="padding:0"></span></div>
@@ -309,6 +348,10 @@
         <div class="linha"><label>Tipo<select name="tipo" id="intTipo"><option value="IMPEDIMENTO">Impedimento</option><option value="NAO_CONFORMIDADE">Não conformidade</option></select></label>
           <label>Categoria<select name="categoria" id="intCat"></select></label></div>
         <div class="linha"><label>Dia<input type="date" name="data" required></label><label>Equipe<select name="equipe_id" class="selEquipe"></select></label></div>
+        <div id="intChuva" class="linha" hidden>
+          <label>Quando choveu<select name="turno"><option value="MANHA">Manhã</option><option value="TARDE">Tarde</option><option value="DIA_TODO">Dia todo</option></select></label>
+          <label>Efeito da chuva<select name="clima_condicao"><option value="CHUVA_FRACA_TENDA">Chuva fraca com tenda</option><option value="PARALISADO_CHUVA">Paralisado por chuva</option><option value="VALA_ALAGADA_BOMBA">Vala alagada / bomba</option></select></label>
+        </div>
         <label>O que foi encontrado<textarea name="descricao" rows="4" required placeholder="ex.: rede de esgoto cruzando a vala a 1,2 m, entre as estacas 3 e 4"></textarea></label>
         <div class="acoes"><button class="btn prim">Registrar</button></div>
         <p class="vazio" style="margin:0">Fica registrado com o seu usuário. Quem tem a permissão de verificar marca como resolvida.</p>
@@ -317,7 +360,7 @@
     </div>
   </section>
 
-  <!-- ======================================================= EXECUÇÃO: DIÁRIO DE OBRA (montado da NS do dia) -->
+  <!-- ======================================================= EXECUÇÃO: DIÁRIO DE OBRA (montado da nota de serviço) -->
   <section class="aba" id="aba-diario">
     <header class="cab-tela"><h1>Diário de obra</h1><p>O dia de cada equipe a partir da nota do dia e do croqui: o que o sistema lançou, o que espera a engenharia, programado × executado, clima, pessoas e material, soldas, fotos e ocorrências.</p></header>
     <div class="acoes" style="margin-bottom:16px;align-items:flex-end">
@@ -368,44 +411,36 @@
 
   <!-- ======================================================= EXECUÇÃO: NOTAS DE SERVIÇO (as do campo da obra) -->
   <section class="aba" id="aba-notas">
-    <header class="cab-tela"><h1>Notas de serviço</h1><p>As notas do campo da obra: a NS do dia (o que a equipe executou, com o croqui e o clima) e a NS de serviço de obra (o plano da zona). As de topografia e de cadastro são enviadas nas abas Topografia e Cadastro de campo.</p></header>
+    <header class="cab-tela"><h1>Notas de serviço</h1><p>Envie a nota e o croqui para registrar o que a equipe executou. O trecho passa a aguardar a verificação do supervisor. Topografia e Cadastro têm suas etapas próprias.</p></header>
     <div class="abas-chip grandes paginas-aba" role="group" aria-label="Tipo da nota" style="margin:0 0 16px"></div>
 
-    <!-- NS do dia: o que a equipe executou, enviado pela engenharia; o supervisor e o RH consultam (D-134) -->
-    <div data-pagina="dia" hidden>
-      <p class="vazio" style="margin:0 0 12px">A engenharia envia a nota de serviço do que a equipe executou e o croqui. O que o sistema não tiver certeza vai para a fila "NS do dia a conferir".</p>
-    <p class="vazio" id="ndSoConsulta" hidden style="margin:0 0 12px">Só consulta: a NS do dia é enviada pela engenharia.</p>
+    <!-- nota de serviço: o que a equipe executou, enviado pela engenharia; o supervisor e o RH consultam (D-134) -->
+    <div data-pagina="servico" hidden>
+      <p class="vazio" style="margin:0 0 12px">A engenharia envia a nota de serviço do que a equipe executou e o croqui. O que o sistema não tiver certeza vai para a fila "Notas com execução a conferir".</p>
+    <p class="vazio" id="ndSoConsulta" hidden style="margin:0 0 12px">Só consulta: a nota de serviço é enviada pela engenharia.</p>
     <div class="grade-2">
       <div id="ndEnvio" style="display:grid;gap:16px;min-width:0;align-content:start">
         <form class="painel nota-dia" id="fNd" data-perm="ns_dia">
           <label>Equipe<select id="ndEquipe" required></select></label>
-          <label>Nota de serviço do dia (PDF, ou a planilha .xls/.xlsx; pode ser mais de uma)<input type="file" name="pdf" accept="application/pdf,.pdf,.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" multiple required></label>
+          <label>Nota de serviço (PDF; pode ser mais de uma)<input type="file" name="pdf" accept="application/pdf,.pdf" multiple required></label>
           <label>Croqui de cada nota (PDF ou foto)<input type="file" name="croqui" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" multiple required></label>
-          <fieldset class="clima-dia"><legend>Clima de manhã</legend><div class="chips-grandes" data-turno="MANHA" role="group" aria-label="Clima de manhã"></div></fieldset>
-          <fieldset class="clima-dia"><legend>Clima à tarde</legend><div class="chips-grandes" data-turno="TARDE" role="group" aria-label="Clima à tarde"></div></fieldset>
-          <p class="vazio" style="margin:0">O clima tocado aqui é o que vale. Se a equipe já marcou em Lançamento do dia › Clima do dia, pode deixar sem tocar: fica o marcado.</p>
+          <p class="vazio" style="margin:0">Sem chuva é o padrão. Se choveu, registre em Lançamento do dia › Interferências e chuva.</p>
           <details><summary>Planilha da nota (.xlsx ou .xls, opcional)</summary><label>Planilha<input type="file" name="planilha" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" multiple></label></details>
-          <button class="btn prim grande" id="ndEnviar">Enviar a nota do dia</button>
+          <button class="btn prim grande" id="ndEnviar">Registrar execução pela nota</button>
           <p class="vazio" style="margin:0">O que foi feito vem da nota: nada a digitar. A data é a da nota.</p>
         </form>
         <div class="painel" id="ndLote" hidden aria-live="polite"></div>
       </div>
       <div style="display:grid;gap:16px;min-width:0;align-content:start">
-        <div class="painel"><h3>Notas do dia enviadas</h3><div class="linha"><label>Equipe<select id="ndVerEquipe"></select></label><label>Dia (vazio: os últimos 7)<input type="date" id="ndDia"></label></div><div id="ndEnviadas" style="margin-top:8px"></div></div>
-        <div class="painel"><h3>Notas de serviço da zona</h3><p class="vazio" style="margin:0 0 6px">O plano do serviço (nota e croqui) enviado pela engenharia.</p><div id="ndServico"></div></div>
+        <div class="painel"><h3>Execução registrada pelas notas</h3><div class="linha"><label>Equipe<select id="ndVerEquipe"></select></label><label>Data da nota (opcional)<input type="date" id="ndDia"></label></div><div id="ndEnviadas" style="margin-top:8px"></div></div>
+        <div class="painel"><h3>Notas recebidas sem execução</h3><p class="vazio" style="margin:0 0 6px">Use os anexos já enviados: escolha a equipe no formulário acima e toque em Registrar execução na nota.</p><div id="ndServico"></div></div>
       </div>
     </div>
     <div class="painel" id="nsFilaPainel" style="margin-top:16px" hidden>
-      <h3>NS do dia a conferir</h3>
-      <p class="vazio" style="margin:0 0 6px">O que o sistema não lançou sozinho das notas do dia das equipes. Escolha o trecho (e com ele o sentido) e aceite, ou deixe de fora com o motivo; depois, "Registrar o que foi conferido".</p>
+      <h3>Notas com execução a conferir</h3>
+      <p class="vazio" style="margin:0 0 6px">Trechos que precisam da conferência da engenharia para registrar a execução. Escolha o trecho correto e registre o que foi conferido.</p>
       <div id="nsFila"></div>
     </div>
-    </div>
-
-    <!-- NS de serviço de obra: o plano da zona, enviado pela engenharia -->
-    <div data-pagina="servico" hidden>
-      <div class="aviso info" style="margin:0 0 12px"><b>A NS de serviço de obra é o plano da zona: não acende o executado.</b> A nota e o croqui ficam para a equipe abrir aqui, na página NS do dia. O que acende o executado é a NS do dia.</div>
-      <div id="nsEnvioServico"></div>
     </div>
 
     <!-- a conferência dos segmentos de uma nota da fila: vai para a página que está conferindo (Serviço, Topografia ou Cadastro) -->
@@ -421,11 +456,11 @@
     </div>
     <div class="painel" style="margin-top:16px">
       <div class="acoes" style="justify-content:space-between"><h3 style="margin:0">Notas recebidas da obra</h3>
-        <label class="check"><input type="checkbox" id="nsAnuladas"> mostrar as anuladas</label></div>
+        <label class="check"><input type="checkbox" id="nsAnuladas"> mostrar histórico e anuladas</label></div>
       <div class="abas-chip" id="nsFiltro" role="group" aria-label="Tipo">
         <button type="button" data-ns-filtro="" aria-pressed="true">Todas da obra</button>
-        <button type="button" data-ns-filtro="EXECUCAO" aria-pressed="false">Do dia</button>
-        <button type="button" data-ns-filtro="SERVICO" aria-pressed="false">Serviço de obra</button>
+        <button type="button" data-ns-filtro="EXECUCAO" aria-pressed="false">Com execução registrada</button>
+        <button type="button" data-ns-filtro="SERVICO" aria-pressed="false">Para registrar execução</button>
       </div>
       <div id="nsLista" style="margin-top:10px"></div>
       <details id="nsForaPainel" hidden style="margin-top:14px"><summary>Fora de ordem (legado): <span id="nsForaN">0</span> registro(s)</summary>
@@ -514,18 +549,10 @@
 
   <!-- ======================================================= ADMINISTRATIVO: EQUIPES -->
   <section class="aba" id="aba-equipes">
-    <header class="cab-tela"><h1>Equipes</h1><p>Integrantes e máquinas de cada equipe e o histograma diário de presença.</p></header>
+    <header class="cab-tela"><h1>Equipes</h1><p>Crie cada equipe e designe seus integrantes. As equipes podem trabalhar nas zonas escolhidas na Programação.</p></header>
     <div class="abas-chip grandes paginas-aba" role="group" aria-label="Páginas de Equipes" style="margin:0 0 16px"></div>
     <div data-pagina="integrantes" hidden>
-      <div class="painel">
-        <h3>Integrantes e máquinas</h3>
-        <form id="fRecurso" data-perm="equipes">
-          <label>Equipe<select name="equipe_id" class="selEquipe" required></select></label>
-          <div class="linha"><label>Funcionário<input name="nome"></label><label>Função<input name="funcao"></label></div>
-          <label>Máquina<input name="descricao" placeholder="Retroescavadeira, compactador…"></label>
-          <div class="acoes"><button class="btn">Adicionar</button></div>
-        </form>
-      </div>
+      <div id="equipesCadastro"></div>
     </div>
     <div data-pagina="histograma" hidden>
       <div class="painel">
@@ -773,13 +800,16 @@
 
   <!-- ======================================================= ADMINISTRATIVO: RELATÓRIOS -->
   <section class="aba" id="aba-relatorios">
-    <header class="cab-tela"><h1>Relatórios</h1><p>Material, avanço e pendências, com exportação em planilha.</p></header>
+    <header class="cab-tela"><h1>Relatórios</h1><p>Material, avanço e pendências na tela. O relatório mensal da medição sai em Word editável (.docx).</p></header>
     <div class="abas-chip grandes paginas-aba" role="group" aria-label="Páginas de Relatórios" style="margin:0 0 16px"></div>
     <div class="painel">
       <div class="acoes" style="justify-content:space-between">
         <div class="linha"><label>De<input type="date" id="rlIni"></label><label>Até<input type="date" id="rlFim"></label>
           <label>Frente<select id="rlFrente"><option value="">obra inteira</option></select></label></div>
-        <a class="btn azul" id="rlExport" href="#">⬇ Exportar .xlsx</a>
+      </div>
+      <div class="acoes" style="margin-top:10px">
+        <label>Relatório mensal da medição<select id="rlMed"></select></label>
+        <a class="btn azul" id="rlPdf" href="#" aria-disabled="true">⬇ Relatório mensal (Word .docx)</a>
       </div>
       <p class="vazio" style="margin:4px 0 0">Tudo calculado a partir dos registros efetivos: sem movimentos estornados e sem intervalos anulados por retificação.</p>
     </div>
@@ -813,6 +843,7 @@
         <form id="fUsuario" data-perm="usuarios" class="form" style="margin-top:10px">
           <div class="linha"><label>Login<input name="login" required></label><label>Nome<input name="nome" required></label></div>
           <div class="linha"><label>Perfil<select name="perfil" id="selPerfil" required></select></label><label>Equipe (perfil Equipe)<select name="equipe_id" class="selEquipe"></select></label></div>
+          <label>E-mail para avisos (opcional)<input name="email" type="email" maxlength="254" autocomplete="email"></label>
           <label>Senha inicial (mín. 10)<input name="senha" type="password" autocomplete="new-password" required></label>
           <div class="acoes"><button class="btn prim">Criar usuário</button></div>
         </form>
@@ -1013,17 +1044,22 @@
     <div id="dicaLocal" class="aviso sugestao" hidden><b>Você está no computador do sistema.</b>
       <div class="acoes" style="margin-top:6px"><button type="button" class="btn prim" id="entrarLocal">Entrar sem senha</button></div>
       <small>Só funciona neste computador. Pelo link, cada pessoa entra com o próprio usuário e senha.</small></div>
-    <div id="dicaDemo" class="aviso info" hidden><b>Demonstração:</b> usuário <code>eng.demo</code> (ou <code>eng2.demo</code>, <code>almox.demo</code>, <code>equipe.demo</code>, <code>admin.demo</code>, <code>topo.demo</code>, <code>cadastro.demo</code>) e senha <code>demo-morro-123</code>.</div>
+    <div id="dicaDemo" class="aviso info" hidden><b>Demonstração:</b> usuário <code>eng.demo</code> (ou <code>eng2.demo</code>, <code>almox.demo</code>, <code>admin.demo</code>, <code>topo.demo</code>, <code>cadastro.demo</code>) e senha <code>demo-morro-123</code>.</div>
     <div class="acoes"><button class="btn prim">Entrar</button></div>
     <p class="vazio" style="margin:0">Cada lançamento fica registrado com o seu usuário. Usuários são criados pela administração.</p>
   </form>
 </div>
 <div id="toast" role="status"></div>
+<dialog id="fiscalFicha" class="fiscal-dialog" aria-labelledby="fiscalFichaTitulo"><div class="fiscal-dialog-topo"><h2 id="fiscalFichaTitulo">Ficha da obra</h2><button type="button" class="btn" id="fiscalFecharFicha" aria-label="Fechar ficha">Fechar</button></div><div id="fiscalFichaConteudo"></div></dialog>
 <script src="/app.js"></script>
+<script src="/equipes.js"></script>
 <script src="/solicitacoes.js"></script>
 <script src="/iluminado.js"></script>
+<script src="/mapa_fundo.js"></script>
 <script src="/planejamento.js"></script>
 <script src="/notas.js"></script>
 <script src="/apropriacao.js"></script>
+<script src="/assistente.js"></script>
+<script src="/fiscalizacao.js"></script>
 </body>
 </html>

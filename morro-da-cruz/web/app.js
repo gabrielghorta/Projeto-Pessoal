@@ -123,6 +123,15 @@ function toast(msg, tipo = '') {
   const t = $('#toast'); t.textContent = msg; t.className = tipo; t.style.display = 'block';
   clearTimeout(toast.h); toast.h = setTimeout(() => t.style.display = 'none', tipo === 'erro' ? 7000 : 3500);
 }
+const equipeRotulo = e => `${e.id} · ${e.nome}`;
+function preencherEquipes() {
+  $$('.selEquipe').forEach(s => {
+    const antes = s.value, cadastro = !!s.closest('#aba-admin');
+    s.innerHTML = '<option value="">Escolha a equipe</option>' + RESUMO.equipes.map(e =>
+      `<option value="${esc(e.id)}"${!cadastro && e.empresa && !e.integrantes ? ' disabled' : ''}>${esc(equipeRotulo(e))}${e.empresa && !e.integrantes ? ' — adicione integrantes' : ''}</option>`).join('');
+    if (RESUMO.equipes.some(e => e.id === antes)) s.value = antes;
+  });
+}
 async function acao(fn, okMsg) {
   try { const r = await fn(); if (okMsg) toast(okMsg, 'ok'); return r; } catch (e) { toast(e.message, 'erro'); e.exibido = true; throw e; }
 }
@@ -144,7 +153,9 @@ aplicarTema(document.documentElement.dataset.tema === 'claro' ? 'claro' : 'escur
 // o menu (D-199): 4 abas (Mapa iluminado, Execução, Almoxarifado, Administrativo), 11 subabas e as páginas de cada uma.
 // "inclui": telas de permissão (config/perfis.json) que viraram página desta subaba; quem abre uma delas abre a subaba
 const TELAS = {
+  fiscalizacao: { titulo: 'Fiscalização', carregar: () => carregarFiscalizacao() },
   inicio: { titulo: 'Início', carregar: () => renderInicio() },
+  assistente: { titulo: 'Assistente', carregar: () => carregarAssistente() },      // D-219: todo login conversa
   iluminado: { titulo: 'Mapa iluminado', carregar: () => carregarIluminado() },
   campo: { titulo: 'Lançamento do dia', grupo: 'grupo-campo', inclui: ['interferencias'],
     carregar: () => PAGINA.campo === 'interferencia' ? carregarInterferencias() : carregarLancamentoDia() },
@@ -156,7 +167,7 @@ const TELAS = {
   compras: { titulo: 'Compras', grupo: 'planejamento', inclui: ['solicitar'],
     carregar: () => PAGINA.compras === 'requisicoes' ? carregarSolicitacoes() : carregarCompras() },
   medicao: { titulo: 'Medição', grupo: 'administrativo', carregar: () => carregarMedicoes() },
-  equipes: { titulo: 'Equipes', grupo: 'administrativo', carregar: () => carregarAlmox() },
+  equipes: { titulo: 'Equipes', grupo: 'administrativo', carregar: () => carregarEquipes() },
   relatorios: { titulo: 'Relatórios', grupo: 'administrativo', carregar: () => carregarRelatorios() },
   lev: { titulo: 'Projeto e cronograma', grupo: 'administrativo', inclui: ['cronograma'],
     carregar: () => PAGINA.lev === 'cronograma' ? carregarCronograma() : carregarLev() },
@@ -164,7 +175,8 @@ const TELAS = {
 };
 const GRUPOS = { 'grupo-campo': 'Execução', planejamento: 'Almoxarifado', administrativo: 'Administrativo' };
 // telas que o perfil abre (config/perfis.json); o servidor confere de novo em cada consulta
-const podeTela = id => id === 'inicio' || !!(USUARIO && USUARIO.telas.includes(id));
+const podeTela = id => USUARIO?.perfil === 'FISCALIZACAO' ? USUARIO.telas.includes(id)
+  : id === 'inicio' || id === 'assistente' || !!(USUARIO && USUARIO.telas.includes(id));
 // a subaba abre para quem abre ela ou uma das telas que viraram página dela
 const podeAba = id => podeTela(id) || ((TELAS[id] || {}).inclui || []).some(podeTela);
 const telasDoGrupo = g => Object.keys(TELAS).filter(t => TELAS[t].grupo === g && podeAba(t));
@@ -183,10 +195,11 @@ const TELAS_ANTIGAS = {
 // páginas dentro de uma subaba: chips no topo, a página no endereço (#notas/topografia), com voltar e avançar, e
 // lembrada por subaba na sessão. Cada página diz quem a usa; a subaba abre na pedida, na lembrada ou na primeira do perfil
 const PAGINAS = {
+  fiscalizacao: [['painel', 'Painel do mês', () => true], ['pronto', 'Pronto para medir', () => pode('fiscalizacao_enviar')], ['aprovar', 'Para aprovar', () => true], ['historico', 'Respostas e histórico', () => true]],
   campo: [['apropriacao', 'Apropriação direta', () => pode('apropriacao')], ['apontamento', 'Apontamento sem NS', () => pode('lancar_sem_ns')],
-    ['fotos', 'Fotos e soldas', () => podeTela('campo') && pode('campo')], ['clima', 'Clima do dia', () => podeTela('campo') && pode('campo')],
-    ['interferencia', 'Interferência', () => podeTela('interferencias')]],
-  notas: [['dia', 'NS do dia', () => podeTela('notas')], ['servico', 'Serviço de obra', () => podeTela('notas') && pode('notas_servico')],
+    ['fotos', 'Fotos e soldas', () => podeTela('campo') && pode('campo')],
+    ['interferencia', 'Interferências e chuva', () => podeTela('interferencias')]],
+  notas: [['servico', 'Nota de serviço', () => podeTela('notas')],
     ['topografia', 'Topografia', () => podeTela('topografia')], ['cadastro', 'Cadastro', () => podeTela('cadastro_campo')]],
   diario: [['resumo', 'Resumo do dia', () => true], ['programacao', 'Programação e check-in', () => true], ['ocorrencias', 'Ocorrências', () => true]],
   mapa: [['programar', 'Programar o dia', () => true], ['conciliar', 'Conciliar', () => pode('retificar_campo')]],
@@ -206,7 +219,9 @@ const paginasDe = tela => (PAGINAS[tela] || []).filter(([, , usa]) => usa());
 function paginaDe(tela, pedida) {
   const ps = paginasDe(tela).map(p => p[0]); if (!ps.length) return null;
   let lembrada = null; try { lembrada = sessionStorage.getItem('mc-pagina-' + tela); } catch (_) { /* sem storage */ }
-  return [pedida, lembrada].find(p => p && ps.includes(p)) || ps[0];
+  if (tela === 'campo') { if (pedida === 'clima') pedida = 'interferencia'; if (lembrada === 'clima') lembrada = 'interferencia'; }
+  const inicial = tela === 'fiscalizacao' ? (pode('fiscalizacao_responder') ? 'aprovar' : 'pronto') : ps[0];
+  return [pedida, lembrada].find(p => p && ps.includes(p)) || inicial;
 }
 function mostrarPagina(tela, pag) {
   PAGINA[tela] = pag;
@@ -225,7 +240,7 @@ function abrirAba(id, opcoes = {}) {
   id = base;
   if (TELAS_ANTIGAS[id]) { toast(TELAS_ANTIGAS[id][1]); [id, pedida] = TELAS_ANTIGAS[id][0].split('/'); opcoes = { ...opcoes, substituir: true }; }
   if (GRUPOS[id]) id = telasDoGrupo(id)[0];          // o grupo abre a primeira subaba dele que o perfil usa
-  if (!TELAS[id] || !podeAba(id)) id = 'inicio';
+  if (!TELAS[id] || !podeAba(id)) id = USUARIO?.perfil === 'FISCALIZACAO' ? 'fiscalizacao' : 'inicio';
   TELA = id;
   document.body.classList.toggle('no-inicio', id === 'inicio');
   $$('section.aba').forEach(s => s.classList.toggle('ativa', s.id === 'aba-' + id));
@@ -278,19 +293,21 @@ document.addEventListener('keydown', ev => { if (ev.key === 'Escape') fecharMenu
 
 /* ---------------------------------------------------------------- tela inicial: o Menu de cada perfil */
 const MODOS = {
+  fiscalizacao: { nome: 'Fiscalização', desc: 'Aceite prévio da Caesb. Envie, confira as respostas e acompanhe a medição.' },
   iluminado: { nome: 'Mapa iluminado', desc: 'A rede trecho a trecho e onde cada equipe está trabalhando: liberado, em execução, concluído e cadastrado.' },
-  'grupo-campo': { nome: 'Execução', desc: 'O serviço em campo: o lançamento do dia (apropriação, apontamento, fotos, clima e interferência), as notas de serviço (a NS do dia, a de serviço de obra, a de topografia e a de cadastro) e o diário de obra.' },
+  'grupo-campo': { nome: 'Execução', desc: 'O serviço em campo: o lançamento do dia (apropriação, apontamento, fotos, clima e interferência), as notas de serviço, a topografia, o cadastro e o diário de obra.' },
   planejamento: { nome: 'Almoxarifado', desc: 'A programação do dia de cada equipe no mapa (programar, liberar o material e receber a devolução), o estoque (o dia, receber, saldo, inventário e tubos da Caesb) e as compras (requisições, notas fiscais e fornecedores).' },
   administrativo: { nome: 'Administrativo', desc: 'Medição de teste, equipes, relatórios, o projeto e o cronograma (planilhas do LEV e o MS Project) e os usuários com o histórico.' },
 };
 // a ordem do Menu segue o trabalho de cada perfil; o que o perfil não abre fica de fora
 const MENU_PERFIL = {
-  ENGENHARIA: ['iluminado', 'administrativo', 'planejamento', 'grupo-campo'],
-  ADMINISTRACAO: ['iluminado', 'administrativo', 'planejamento', 'grupo-campo'],
+  FISCALIZACAO: ['iluminado', 'fiscalizacao'],
+  ENGENHARIA: ['iluminado', 'administrativo', 'planejamento', 'grupo-campo', 'fiscalizacao'],
+  ADMINISTRACAO: ['iluminado', 'administrativo', 'planejamento', 'grupo-campo', 'fiscalizacao'],
   ALMOXARIFADO: ['planejamento', 'grupo-campo', 'iluminado'], CADASTRO: ['grupo-campo', 'administrativo', 'iluminado'],
   TOPOGRAFIA: ['grupo-campo', 'iluminado'],
 };
-const ORDEM_MENU = ['iluminado', 'administrativo', 'planejamento', 'grupo-campo'];
+const ORDEM_MENU = ['iluminado', 'administrativo', 'planejamento', 'grupo-campo', 'fiscalizacao'];
 const abreModo = id => GRUPOS[id] ? telasDoGrupo(id).length > 0 : podeTela(id);
 let MENU_FOCO = null;
 const iniciais = n => (String(n || '').replace(/\(.*?\)/g, '').replace(/[^\p{L}\s]/gu, '').trim().split(/\s+/).filter(Boolean)
@@ -383,7 +400,8 @@ async function mostrarFiscal(tipo, id) {
   const ex = d.execucao, st = d.fotos_faltando;
   const linhas = tipo === 'TRECHO' ? [
     ['Frente / equipe', `${esc(d.frente_id)} · ${esc(d.equipe)}`], ['Extensão', nf(d.extensao_m) + ' m'], ['DE', `${d.de_mm} mm · ${esc(d.material)} · ${esc(d.metodologia)}`],
-    ...pontasTxt(d, curto), ['Item BM', d.mnd ? `<span class="chip vermelho">MND — item a definir</span> <small>06.1 traz ${esc(d.codigo_bm)}</small>` : '2.2_' + esc(d.codigo_bm)],
+    ...pontasTxt(d, curto), ['Item BM', d.mnd ? (d.item_mnd ? `${esc(d.item_mnd)} <small>perfuração direcional (D-238); a 06.1 traz ${esc(d.codigo_bm)}, de vala</small>`
+                                                         : `<span class="chip vermelho">MND — item a definir</span> <small>06.1 traz ${esc(d.codigo_bm)}</small>`) : '2.2_' + esc(d.codigo_bm)],
     ['Executado / reaterrado', ex ? `${nf(ex.metros_executados)} m / ${nf(ex.metros_reaterrados)} m` : '—'],
   ] : [
     ['Elemento', `${esc(d.numero)} · ${esc(d.tipo_elemento)} · ${esc(d.pb)}`], ['Frente', esc(d.frente_id)],
@@ -420,7 +438,7 @@ async function mostrarFiscal(tipo, id) {
       <b>[✓] OK interno — pronto para medir</b></label>
     ${!podeOk && !(ex && ex.ok_fiscal_em) ? '<div class="vazio">Exige 100 % executado e as fotos obrigatórias.</div>' : ''}`}
     ${ex && ex.ok_fiscal_em && !ex.recomposicao_ok ? `<div class="form" style="margin-top:10px"><b>Recomposição (equipe de pavimento)</b>
-      <div class="linha"><select id="recTipo"><option>CALÇADA</option><option>ASFALTO</option></select><input id="recQtd" type="number" step="any" placeholder="quantidade"></div>
+      <div class="linha"><select id="recTipo"><option>CALÇADA</option><option>ASFALTO</option></select><input id="recQtd" type="number" step="any" min="0" placeholder="área (m²)" aria-label="Área recomposta em m²"><input id="recEsp" type="number" step="any" min="0" max="20" placeholder="espessura (cm)" aria-label="Espessura do asfalto em cm" hidden></div>
       <button class="btn" id="recBtn">Lançar recomposição</button></div>` : ''}`;
   $('#histObj').addEventListener('toggle', async ev => {
     if (!ev.target.open || ev.target.dataset.ok) return;
@@ -437,8 +455,10 @@ async function mostrarFiscal(tipo, id) {
     mostrarFiscal(tipo, id); recarregarCamadaMapa(); carregarMapa();
   });
   const rb = $('#recBtn');
+  if (rb) $('#recTipo').addEventListener('change', () => { $('#recEsp').hidden = $('#recTipo').value !== 'ASFALTO'; });   // D-250: asfalto em m² e espessura
   if (rb) rb.addEventListener('click', async () => {
-    await acao(() => api('/api/recomposicao', { alvo_tipo: tipo, alvo_id: id, tipo: $('#recTipo').value, quantidade: $('#recQtd').value, data: hoje() }), 'Recomposição lançada (gaveta 4).');
+    await acao(() => api('/api/recomposicao', { alvo_tipo: tipo, alvo_id: id, tipo: $('#recTipo').value, quantidade: $('#recQtd').value,
+                                                espessura_cm: $('#recTipo').value === 'ASFALTO' ? $('#recEsp').value : null, data: hoje() }), 'Recomposição lançada (gaveta 4).');
     mostrarFiscal(tipo, id);
   });
   if (TELA === 'mapa') plnFocar(tipo, d.nome);                    // o mapa da Programação vai até o trecho
@@ -679,12 +699,6 @@ document.addEventListener('click', async ev => {
     }
     carregarAlmox();
   }
-});
-$('#fRecurso').addEventListener('submit', async ev => {
-  ev.preventDefault(); const o = formObj(ev.target);
-  if (o.nome) await acao(() => api('/api/funcionario', o));
-  if (o.descricao) await acao(() => api('/api/maquina', o));
-  toast('Equipe atualizada.', 'ok'); ev.target.reset();
 });
 
 async function carregarHistograma() {
@@ -1039,7 +1053,6 @@ $('#apPrevisto').addEventListener('click', async () => {
 });
 async function enviarApontamento(editado) {
   const o = formObj(fAp);
-  await acao(() => api('/api/clima', { data: o.data, equipe_id: o.equipe_id, MANHA: o.MANHA, TARDE: o.TARDE }));
   const quantidades = editado ? $$('#apQuant input[data-s]').filter(i => +i.value !== +i.dataset.p).map(i => ({ servico: i.dataset.s, unidade: i.dataset.u, confirmado: +i.value })) : null;
   const intervalos = [['ASSENTADO', 'ass'], ['REATERRADO', 'rea']]
     .filter(([, k]) => o[k + '_ini'] !== '' && o[k + '_fim'] !== '' && o[k + '_ini'] != null)
@@ -1255,6 +1268,7 @@ async function carregarMedicao() {
   $('#medResumo').innerHTML = (r.teste ? `<div class="aviso problema"><b>MEDIÇÃO DE TESTE — NÃO OFICIAL.</b> Regras financeiras e controle de acesso ainda não validados; o pacote no modelo oficial do BM sai marcado TESTE.</div>` : '')
     + ((r.hipoteses || []).length ? `<div class="aviso info"><b>Simulação com hipóteses não validadas:</b><ul style="margin:4px 0 0 18px">${r.hipoteses.map(h => `<li>${esc(h)}</li>`).join('')}</ul></div>` : '')
     + (r.congelada ? `<div class="aviso info"><b>Medição fechada — valores congelados no fechamento.</b>${r.alerta_recalculo ? ' ' + esc(r.alerta_recalculo) : ''}</div>` : '') + `<div class="kpis">${Object.entries(r.gavetas).map(([g, d]) => `<div class="kpi"><span>Gaveta ${g} — ${esc(d.nome)}</span><b>${brl(d.valor)}</b></div>`).join('')}</div>
+    <div class="kpis"><div class="kpi"><span>Proposto (OK interno) · P0 sem ADM</span><b>${brl(r.valor_pi)}</b></div><div class="kpi"><span>Aceito pela fiscalização · P0 sem ADM</span><b>${r.fiscalizacao.controlada ? brl(r.fiscalizacao.totais.aceito.valor) : 'Sem envio'}</b></div></div>
     <table style="max-width:560px;margin-bottom:12px">
       <tr><td>Σ material / Σ serviço (ROUND por item, s/ BDI)</td><td class="n">${brl(r.totalizacao.material)} / ${brl(r.totalizacao.servico)}</td></tr>
       <tr><td>Subtotal P0 = (Σ + BDI por classe) × (1 + K)</td><td class="n">${brl(r.valor_pi)}</td></tr>
@@ -1307,9 +1321,9 @@ function folhaMcHtml(f, i, frases, edita) {
     <p class="vazio" style="margin:4px 0 8px">Chave ${esc(f.item)} · ${f.linhas} linha(s) no memorial · acumulado ${nf(f.acumulado, 3)} de ${nf(f.contrato, 3)} ${esc(f.unidade || '')}.
       ${edita ? 'Toque nas fotos para escolher até 6; o número é a ordem na folha.' : ''}</p>
     <div class="fotos fotos-mc">${f.candidatas.map(c => `<figure data-foto="${c.id}">
-        <img src="/fotos/${esc(c.arquivo)}" loading="lazy" alt="Foto ${esc(c.categoria.toLowerCase())} de ${esc(curto(c.alvo))}"><span class="ordem"></span>
+        <img src="${esc(c.url || '/fotos/' + c.arquivo)}" loading="lazy" alt="Foto ${esc(c.categoria.toLowerCase())} de ${esc(curto(c.alvo))}"><span class="ordem"></span>
         <figcaption>${esc(String(c.data_hora || '').replace('T', ' ').slice(0, 16))} · ${esc(c.categoria.toLowerCase())}<br>${esc(curto(c.alvo))}</figcaption></figure>`).join('')
-      || '<p class="vazio">Sem fotos válidas dos trechos e nós deste item.</p>'}</div>
+      || '<p class="vazio">Sem fotos válidas dos trechos, nós e apropriações deste item (PDF não entra na galeria).</p>'}</div>
     <label style="margin-top:10px">Justificativa técnica${f.excede ? ' <b>— obrigatória: acima de 100 % do contrato</b>' : ''}
       <select data-frase ${edita ? '' : 'disabled'}><option value="">Usar uma frase pronta…</option>${frases.map(x => `<option>${esc(x)}</option>`).join('')}</select></label>
     <textarea data-just rows="3" maxlength="600" ${edita ? '' : 'disabled'} placeholder="Escreva ou escolha uma frase pronta">${esc(just)}</textarea>
@@ -1412,6 +1426,12 @@ $('#medFechar').addEventListener('click', async () => {
 });
 
 /* ---------------------------------------------------------------- 7. relatórios */
+function rlPdfLink() {
+  const id = $('#rlMed').value, a = $('#rlPdf');
+  a.href = id ? '/api/relatorios/mensal?id=' + encodeURIComponent(id) : '#';
+  a.setAttribute('aria-disabled', id ? 'false' : 'true');
+  a.classList.toggle('desativado', !id);
+}
 const ROT_PEND = { impedimentos: 'Impedimentos', nao_conformidades: 'Não conformidades', intervalos_sem_verificacao: 'Intervalos sem verificação',
   reaterro_sem_cadastro: 'Reaterro sem cadastro', legado_sem_posicao: 'Legado sem posição', aguardando_ok_interno: 'Aguardando OK interno',
   concluidos_sem_fotos: 'Concluídos sem fotos', cadastro_pronto: 'Cadastro não enviado', cadastro_recebido: 'Cadastro a conferir',
@@ -1422,8 +1442,12 @@ async function carregarRelatorios() {
   if ($('#rlFrente').options.length < 2) $('#rlFrente').innerHTML += (RESUMO.frentes || []).map(f => `<option>${esc(f)}</option>`).join('');
   const q = new URLSearchParams({ ini: $('#rlIni').value, fim: $('#rlFim').value });
   if ($('#rlFrente').value) q.set('frente', $('#rlFrente').value);
-  $('#rlExport').href = '/api/relatorios/exportar?' + q;
   const r = RELATORIO = await api('/api/relatorios?' + q);
+  const sel = $('#rlMed'), antes = sel.value;
+  sel.innerHTML = (r.medicoes || []).length ? r.medicoes.slice().reverse().map(m => `<option value="${m.id}">${m.numero}ª medição${m.tipo === 'TESTE' ? ' de teste' : ''} · ${dataBR(m.periodo_ini)} a ${dataBR(m.periodo_fim)} · ${m.status === 'FECHADA' ? 'fechada' : 'aberta'}</option>`).join('')
+    : '<option value="">nenhuma medição aberta</option>';
+  if (antes && [...sel.options].some(o => o.value === antes)) sel.value = antes;
+  rlPdfLink();
   const av = r.avanco, t = av.total_periodo;
   const dias = Object.entries(av.por_dia), maxd = Math.max(1, ...dias.map(d => d[1]));
   $('#rlAvanco').className = '';
@@ -1456,6 +1480,8 @@ function renderMateriaisRel() {
     : '<div class="vazio" style="padding:8px">Nenhum material com movimento.</div>';
 }
 ['#rlIni', '#rlFim', '#rlFrente'].forEach(x => $(x).addEventListener('change', carregarRelatorios));
+$('#rlMed').addEventListener('change', rlPdfLink);
+$('#rlPdf').addEventListener('click', e => { if (!$('#rlMed').value) e.preventDefault(); });
 $('#rlSoMov').addEventListener('change', () => RELATORIO && renderMateriaisRel());
 
 /* ---------------------------------------------------------------- 6. usuários e histórico */
@@ -1480,8 +1506,9 @@ async function carregarAdmin() {
   if (pode('usuarios')) {
     const us = await api('/api/usuarios');
     $('#selPerfil').innerHTML = Object.entries(RESUMO.perfis).map(([k, p]) => `<option value="${k}">${esc(p.nome)}</option>`).join('');
-    $('#usuariosLista').innerHTML = `<table><thead><tr><th>Login</th><th>Nome</th><th>Perfil</th><th>Equipe</th><th></th></tr></thead><tbody>${us.map(u => `<tr${u.ativo ? '' : ' style="opacity:.5"'}>
+    $('#usuariosLista').innerHTML = `<table><thead><tr><th>Login</th><th>Nome</th><th>Perfil</th><th>Equipe</th><th>E-mail para avisos</th><th></th></tr></thead><tbody>${us.map(u => `<tr${u.ativo ? '' : ' style="opacity:.5"'}>
       <td>${esc(u.login)}</td><td>${esc(u.nome)}</td><td>${esc(u.perfil_nome)}</td><td>${esc(u.equipe_id || '')}</td>
+      <td><form class="acoes" data-usr-email="${esc(u.login)}"><input type="email" name="email" aria-label="E-mail de ${esc(u.login)}" maxlength="254" value="${esc(u.email || '')}"><button class="btn">Salvar e-mail</button></form></td>
       <td>${u.login === USUARIO.login ? '' : `<div class="acoes"><button type="button" class="btn" data-usr-ativo="${esc(u.login)}" data-v="${u.ativo ? 0 : 1}">${u.ativo ? 'Desativar' : 'Reativar'}</button><button type="button" class="btn" data-usr-senha="${esc(u.login)}">Nova senha</button>${u.tem_historico ? '' : `<button type="button" class="btn" data-usr-excluir="${esc(u.login)}">Excluir</button>`}</div>`}</td></tr>`).join('')}</tbody></table>
       <p class="vazio" style="margin:6px 0 0">Excluir aparece só para a conta que nunca registrou nada (criada por engano). Quem já tem histórico é desativado: perde o acesso e o histórico fica.</p>`;
   }
@@ -1504,6 +1531,12 @@ $('#fUsuario').addEventListener('submit', async ev => {
   ev.preventDefault(); const o = formObj(ev.target);
   const r = await acao(() => api('/api/usuarios', { acao: 'criar', ...o }), 'Usuário criado.').catch(() => null);
   if (r) { ev.target.reset(); carregarAdmin(); }
+});
+$('#usuariosLista').addEventListener('submit', async ev => {
+  const f = ev.target.closest('[data-usr-email]');
+  if (!f) return;
+  ev.preventDefault();
+  await acao(() => api('/api/usuarios', { acao: 'alterar', login: f.dataset.usrEmail, email: f.email.value }), 'E-mail salvo.').catch(() => null);
 });
 document.addEventListener('click', async ev => {
   const a = ev.target.closest('[data-usr-ativo]'), s = ev.target.closest('[data-usr-senha]'), x = ev.target.closest('[data-usr-excluir]');
@@ -1666,7 +1699,7 @@ let INT_SITUACAO = '1';
 function htmlInterf(o) {
   return `<div class="int-item${o.resolvida_em ? ' resolvida' : ''}"><div class="topo"><b>${esc(rotCateg(o.categoria))} · ${esc(curto(o.alvo_nome))}</b>
       ${o.resolvida_em ? '<span class="chip verde">resolvida</span>' : `<span class="chip amarelo">${o.tipo === 'IMPEDIMENTO' ? 'impedimento' : 'não conformidade'} · aberta</span>`}</div>
-    <p>${esc(o.descricao)}</p>
+    <p>${esc(o.descricao)}</p>${o.chuva ? `<small>${esc({MANHA:"Manhã",TARDE:"Tarde",DIA_TODO:"Dia todo"}[o.chuva.turno])} · ${esc(RESUMO.clima[o.chuva.condicao])}</small>` : ""}
     <small>#${o.id} · ${dataBR(o.data)} · ${esc(o.equipe_id || 'sem equipe')} · aberta por ${esc(o.aberta_por)}</small>
     ${o.resolvida_em ? `<p><small>Resolução (${esc(o.resolvida_por)}, ${dataBR(o.resolvida_em.slice(0, 10))}):</small> ${esc(o.resolucao)}</p>`
       : pode('verificar') ? `<div class="acoes" style="margin-top:8px"><button type="button" class="btn" data-int-resolver="${o.id}">Marcar como resolvida</button></div>` : ''}</div>`;
@@ -1675,6 +1708,7 @@ function catsInterf() {
   const c = $('#intCat');
   c.innerHTML = (RESUMO.categorias_ocorrencia[$('#intTipo').value] || []).map(x => `<option value="${x}">${esc(rotCateg(x))}</option>`).join('');
   if ($('#intTipo').value === 'IMPEDIMENTO') c.value = 'INTERFERENCIA';
+  chuvaCampos();
 }
 const marcarSituacao = () => $$('#intSituacao button').forEach(b => b.setAttribute('aria-pressed', String(b.dataset.intSituacao === INT_SITUACAO)));
 async function carregarInterferencias() {
@@ -1694,9 +1728,33 @@ async function carregarInterferencias() {
   $('#intContagem').textContent = `${nf(k.abertas, 0)} aberta(s), ${nf(k.interferencias_abertas, 0)} delas interferência · ${nf(k.resolvidas, 0)} resolvida(s)`;
   $('#intLista').innerHTML = r.ocorrencias.map(htmlInterf).join('') || `<p class="vazio">${INT_SITUACAO === '1' ? 'Nenhuma interferência ou ocorrência aberta.' : 'Nada encontrado com esses filtros.'}</p>`;
 }
+const chuvaRapida = $('#fChuvaRapida');
+$('#intChoveu').addEventListener('click',()=>{
+  chuvaRapida.hidden=false; $('#fInterf').hidden=true;
+  opcoesEquipe($('#chuvaEquipe'),'Escolha a equipe');
+  if(!USUARIO.restrito_a_equipe) $('#chuvaEquipe').insertAdjacentHTML('afterbegin','<option value="TODAS_CHECKIN">Todas as equipes com check-in no dia</option>');
+  $('#chuvaEquipe').value=USUARIO.restrito_a_equipe?USUARIO.equipe_id:'TODAS_CHECKIN';
+  chuvaRapida.data.value=chuvaRapida.data.value||hoje();chuvaRapida.data.max=hoje();
+  chuvaRapida.scrollIntoView({behavior:'smooth',block:'start'});
+});
+$('#intGeral').addEventListener('click',()=>{chuvaRapida.hidden=true;$('#fInterf').hidden=false;});
+chuvaRapida.addEventListener('submit',async ev=>{
+  ev.preventDefault();const o=formObj(chuvaRapida),todas=o.equipe_id==='TODAS_CHECKIN',bt=$('button',chuvaRapida);bt.disabled=true;
+  try {
+    const r=await acao(()=>api('/api/ocorrencia',{...o,tipo:'IMPEDIMENTO',categoria:'CHUVA',equipe_id:todas?null:o.equipe_id,todas_equipes:todas}), 'Chuva registrada.').catch(()=>null);
+    if(r){chuvaRapida.descricao.value='';toast(r.ids?`Chuva registrada em ${r.ids.length} equipe(s).`:'Chuva registrada.');INT_SITUACAO='1';marcarSituacao();carregarInterferencias();}
+  }finally{bt.disabled=false;}
+});
 const fInt = $('#fInterf');
 ligarBusca($('input[name=alvo_txt]', fInt));
 $('#intTipo').addEventListener('change', catsInterf);
+$('#intCat').addEventListener('change', chuvaCampos);
+function chuvaCampos() {
+  const chuva = $('#intTipo').value === 'IMPEDIMENTO' && $('#intCat').value === 'CHUVA';
+  $('#intChuva').hidden = !chuva;
+  $('#fInterf').alvo_txt.required = !chuva; $('#fInterf').descricao.required = !chuva;
+  $('#fInterf').equipe_id.required = chuva;
+}
 $('#intSituacao').addEventListener('click', ev => {
   const b = ev.target.closest('[data-int-situacao]'); if (!b) return;
   INT_SITUACAO = b.dataset.intSituacao; marcarSituacao(); carregarInterferencias();
@@ -1706,9 +1764,11 @@ $('#intCategoria').addEventListener('change', carregarInterferencias);
 fInt.addEventListener('submit', async ev => {
   ev.preventDefault();
   const o = formObj(fInt), inp = $('input[name=alvo_txt]', fInt);
-  if (!inp.dataset.id) { toast('Escolha o trecho, nó ou caixa na lista que aparece enquanto você digita.', 'erro'); return; }
+  const chuva = o.categoria === 'CHUVA' && o.tipo === 'IMPEDIMENTO';
+  if (!inp.dataset.id && !chuva) { toast('Escolha o trecho, nó ou caixa na lista que aparece enquanto você digita.', 'erro'); return; }
   const r = await acao(() => api('/api/ocorrencia', { alvo_tipo: inp.dataset.tipo, alvo_id: inp.dataset.id, tipo: o.tipo, categoria: o.categoria,
-    descricao: o.descricao, data: o.data, equipe_id: o.equipe_id || null }), 'Interferência registrada.').catch(() => null);
+    descricao: o.descricao, data: o.data, equipe_id: o.equipe_id || null,
+    ...(chuva ? {turno:o.turno,clima_condicao:o.clima_condicao} : {}) }), 'Interferência registrada.').catch(() => null);
   if (r) { fInt.descricao.value = ''; inp.value = ''; inp.dataset.id = ''; INT_SITUACAO = '1'; marcarSituacao(); carregarInterferencias(); }
 });
 document.addEventListener('click', async ev => {
@@ -1755,7 +1815,7 @@ async function carregarTopografia() {
   const f = $('#topFrente').value;
   const r = await acao(() => api('/api/topografia' + (f ? '?frente=' + encodeURIComponent(f) : ''))).catch(() => null); if (!r) return;
   TOP_DADOS = r; const t = r.totais;
-  nsCarregarLista('TOPOGRAFIA', '#topNsLista');
+  await nsCarregarLista('TOPOGRAFIA', '#topNsLista');
   $('#topMacro').innerHTML = htmlFeitoFalta('Liberado', t.liberado_m, t.rede_m,
     `Falta liberar: <b>${nf(t.falta_liberar_m)} m</b> · ${nf(t.trechos_sem_liberacao, 0)} de ${nf(t.trechos, 0)} trechos sem nenhuma liberação`);
   $('#topKpis').innerHTML = [['Trechos liberados', nf(t.trechos_liberados, 0)], ['Liberados em parte', nf(t.trechos_parciais, 0)],
@@ -2000,6 +2060,19 @@ $('#levBusca').addEventListener('input', () => { clearTimeout(LEV_BUSCA_T); LEV_
 $('#levFrente').addEventListener('change', carregarLev);
 
 /* ---------------------------------------------------------------- login e início */
+// Sessão aberta: guarda quem entrou e, se o servidor agora abre outro banco (a demonstração virou o banco oficial,
+// ou o banco foi recriado), apaga o que o navegador guardou do anterior: rascunhos do assistente e páginas das listas.
+// Preferências de tela (tema, camadas do mapa) ficam.
+function entrou(r) {
+  USUARIO = r.usuario; DEMONSTRACAO = !!r.demonstracao;
+  if (!r.banco) return;
+  try {
+    if (localStorage.getItem('mc-banco') === r.banco) return;
+    Object.keys(localStorage).filter(k => k.startsWith('mc-assistente-')).forEach(k => localStorage.removeItem(k));
+    sessionStorage.clear();
+    localStorage.setItem('mc-banco', r.banco);
+  } catch (_) { /* sem storage no navegador: não há o que apagar */ }
+}
 function mostrarLogin(msg) {
   USUARIO = null; $('#login').hidden = false;
   const m = $('#loginMsg'); m.hidden = !msg || /Entre com seu usuário/.test(msg); m.textContent = msg || '';
@@ -2010,7 +2083,7 @@ $('#fLogin').addEventListener('submit', async ev => {
   try {
     const r = await api('/api/login', formObj(ev.target));
     if (INICIADO) return location.reload();  // a sessão caiu no meio do uso: recomeça limpo (sem o carrinho e a tela do usuário anterior)
-    USUARIO = r.usuario; DEMONSTRACAO = !!r.demonstracao; ev.target.reset(); $('#login').hidden = true; iniciar();
+    entrou(r); ev.target.reset(); $('#login').hidden = true; iniciar();
   }
   catch (e) { const m = $('#loginMsg'); m.hidden = false; m.textContent = e.message; }
 });
@@ -2018,7 +2091,7 @@ $('#entrarLocal').addEventListener('click', async () => {
   try {
     const r = await api('/api/entrar-local', {});
     if (INICIADO) return location.reload();
-    USUARIO = r.usuario; DEMONSTRACAO = !!r.demonstracao; $('#login').hidden = true; iniciar();
+    entrou(r); $('#login').hidden = true; iniciar();
   }
   catch (e) { if (/administrador/.test(e.message)) location.href = '/configurar'; else { const m = $('#loginMsg'); m.hidden = false; m.textContent = e.message; } }
 });
@@ -2037,7 +2110,8 @@ function aplicarPermissoes() {
   $('#railAvatar').textContent = $('#inicioAvatar').textContent = iniciais(USUARIO.nome);
   $('.rail-quem').title = `${USUARIO.nome} (${USUARIO.login})`;
   $('#sairBtn').hidden = $('#senhaBtn').hidden = false;
-  $('#faixaDemo').hidden = $('#inicioPe').hidden = !DEMONSTRACAO;
+  $('#faixaDemo').hidden = $('#inicioPe').hidden = !DEMONSTRACAO || USUARIO.perfil === 'FISCALIZACAO';
+  document.body.classList.toggle('perfil-fiscal', USUARIO.perfil === 'FISCALIZACAO');
   // a tela só indica o que o perfil pode fazer; quem decide é o servidor (403)
   $$('[data-perm]').forEach(el => { const ok = el.dataset.perm.split(' ').some(pode); el.toggleAttribute('data-sem-permissao', !ok); el.title = ok ? '' : 'Seu perfil não tem esta permissão'; });
   // o menu mostra só as subabas do perfil: o encarregado vê Mapa, Execução e Compras › Requisições; o almoxarife, também o Almoxarifado
@@ -2053,18 +2127,19 @@ function aplicarPermissoes() {
 let INICIADO = false;
 async function iniciar() {
   if (!USUARIO) {
-    try { const r = await api('/api/sessao'); USUARIO = r.usuario; DEMONSTRACAO = !!r.demonstracao; } catch (_) { return; }   // sem sessão: tela de login
+    try { const r = await api('/api/sessao'); entrou(r); } catch (_) { return; }   // sem sessão: tela de login
   }
   aplicarPermissoes();
   carregarLink();
+  if (podeTela('fiscalizacao')) atualizarContadorFiscal().catch(() => {});
   if (INICIADO) return;
   INICIADO = true;
   RESUMO = await api('/api/resumo');
-  $$('.selEquipe').forEach(s => s.innerHTML = '<option value="">—</option>' + RESUMO.equipes.map(e => `<option value="${e.id}">${esc(e.nome)}</option>`).join(''));
+  preencherEquipes();
   $$('.selClima').forEach(s => s.innerHTML = '<option value="">—</option>' + Object.entries(RESUMO.clima).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join(''));
-  $$('input[type=date]').forEach(i => { if (!i.value && !['periodo_ini', 'periodo_fim', 'data_documento'].includes(i.name)) i.value = hoje(); });
+  $$('input[type=date]').forEach(i => { if (!i.value && i.id !== 'ndDia' && !['periodo_ini', 'periodo_fim', 'data_documento'].includes(i.name)) i.value = hoje(); });
   if (podeTela('medicao')) { const ms = await api('/api/medicoes'); const ab = ms.find(m => m.status === 'ABERTA'); if (ab) MEDICAO_ATUAL = ab.id; }
   abrirAba(location.hash.slice(1) || 'inicio', { substituir: true });
-  setTimeout(() => driveEmSegundoPlano(), 4000);   // o que ficou na fila (sem rede, sem conexão) sobe agora
+  if (USUARIO.perfil !== 'FISCALIZACAO') setTimeout(() => driveEmSegundoPlano(), 4000);
 }
-iniciar();
+window.addEventListener('DOMContentLoaded', iniciar, { once: true });

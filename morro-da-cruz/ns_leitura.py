@@ -18,6 +18,7 @@ import hashlib
 import io
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -56,8 +57,6 @@ RX_SUBCAB = re.compile(r'\bInteira\b|\bFra[çc][ãa]o\b|ACUMULADA', re.I)
 RX_CAB_TAB = re.compile(r'\bESTACA\b|^\s*C\s?O\s?T\s?A\s?S\s*$')
 RX_ROT_CAB = re.compile(r'N\.?\s?S\.?\s*n\s*[º°o]|CONTRATO\s*:|CONTRATADA\s*:|FOLHA\s*:|DATA\s*:|LOCALIZA[ÇC][ÃA]O\s*:', re.I)
 VAZIOS = {'-', '–', '—', '--', 'N/A', 'NA', 'S/N', '*'}
-DES_COMERCIAIS = {20, 25, 32, 40, 50, 63, 75, 90, 110, 125, 140, 160, 180, 200, 225, 250, 280, 315, 355, 400, 450, 500,
-                  560, 630}          # o texto do croqui vem quebrado ("Ø22 5m"): só um DE que existe conta
 NUMERICOS = ('dec', 'vazio', 'int')
 
 CAMPOS_PRE = ('cota_terreno', 'cota_gi', 'profundidade')
@@ -308,28 +307,31 @@ def _abas_xlsx(dados):
     except Exception as e:  # noqa: BLE001
         raise LeituraRecusada(f'Planilha ilegível ({type(e).__name__}).') from None
     try:
-        return [[[(c.value, getattr(c, 'number_format', '')) for c in row] for row in ws.iter_rows()] for ws in wb.worksheets]
+        return [(ws.title, [[(c.value, getattr(c, 'number_format', '')) for c in row] for row in ws.iter_rows()])
+                for ws in wb.worksheets]
     finally:
         wb.close()
 
 
-def ler_planilha(dados):
-    """Páginas de texto da planilha da NS, .xlsx ou .xls (uma por aba com conteúdo de NS), com as células em colunas
-    fixas, como o pdftotext: passam pelo mesmo leitor do PDF."""
+def _abas_planilha(dados):
     tipo = tipo_planilha(dados or b'')
     if not tipo:
         raise LeituraRecusada('A planilha da NS precisa ser a do Excel (.xlsx ou .xls).')
     if len(dados) > LIMITE_PLANILHA:
         raise LeituraRecusada(f'Planilha da NS maior que {LIMITE_PLANILHA // 2 ** 20} MB.')
     if tipo == '.xlsx':
-        abas = _abas_xlsx(dados)
-    else:
-        try:
-            abas = [linhas for _, linhas in planilha_xls.abas(dados)]
-        except planilha_xls.XlsInvalido as e:
-            raise LeituraRecusada(f'Planilha .xls ilegível: {e}.') from None
+        return _abas_xlsx(dados)
+    try:
+        return planilha_xls.abas(dados)
+    except planilha_xls.XlsInvalido as e:
+        raise LeituraRecusada(f'Planilha .xls ilegível: {e}.') from None
+
+
+def ler_planilha(dados):
+    """Páginas de texto da planilha da NS, .xlsx ou .xls (uma por aba com conteúdo de NS), com as células em colunas
+    fixas, como o pdftotext: passam pelo mesmo leitor do PDF."""
     paginas = []
-    for aba in abas:
+    for _, aba in _abas_planilha(dados):
         linhas = [[_texto_celula(v, f or '') for v, f in row] for row in aba]
         linhas = [l for l in linhas if any(l)]
         if not any(re.search(r'N\.?\s?S\.?\s*n\s*[º°o]|NOTA\s+DE\s+SERVI', ' '.join(l), re.I) for l in linhas):
@@ -345,6 +347,123 @@ def ler_planilha(dados):
     if not paginas:
         raise LeituraRecusada('A planilha não tem nenhuma aba com a NS (cabeçalho "NS nº").')
     return paginas
+
+
+def _celula(linha, coluna):
+    return linha[coluna] if coluna < len(linha) else None
+
+
+def _numero_locacao(v):
+    try:
+        n = float(v) if isinstance(v, (float, int)) and not isinstance(v, bool) else num_br(str(v))
+    except ValueError:
+        return None
+    return n if n is not None and math.isfinite(n) else None
+
+
+def _locacao_cabecalho(linhas):
+    campos = {}
+    for linha in linhas:
+        for i, v in enumerate(linha):
+            if not isinstance(v, str) or ':' not in v:
+                continue
+            rotulo, valor = v.split(':', 1)
+            chave = norm_txt(rotulo)
+            if chave in ('NO FOLHA', 'FOLHA', 'TRECHO', 'LOCAL', 'DATA', 'CONTRATO NO', 'CONTRATO'):
+                campos[chave] = valor.strip() or _celula(linha, i + 1)
+    return campos
+
+
+def _locacao_folha(aba, celulas, contrato):
+    linhas = [[v for v, _ in row] for row in celulas]
+    tabela = next((i for i, l in enumerate(linhas[:16]) if
+                   norm_txt(str(_celula(l, 1) or '')) == 'PV'
+                   and norm_txt(str(_celula(l, 2) or '')) == 'ESTACAS'), None)
+    if tabela is None:
+        return None
+    inicio = next((i + 1 for i in range(tabela + 1, min(tabela + 6, len(linhas)))
+                   if norm_txt(str(_celula(linhas[i], 3) or '')) == 'FRACAO'), None)
+    if inicio is None:
+        raise LeituraRecusada(f'Aba {aba}: confira as colunas de estaca inteira e fração.')
+    campos = _locacao_cabecalho(linhas[:tabela])
+    folha = re.fullmatch(r'(\d+)\s*/\s*(\d+)', str(campos.get('NO FOLHA') or campos.get('FOLHA') or ''))
+    titulo = str(campos.get('TRECHO') or '')
+    rede = re.search(r'\b(?:SUB\s*ADUTORA\s+)?REDE\s*\d+\b', norm_txt(titulo))
+    tubo = RX_MAT_DESC.search(titulo)
+    local = campos.get('LOCAL') or ''
+    data = campos.get('DATA')
+    data = data.isoformat()[:10] if isinstance(data, date) else data_iso(str(data or ''))
+    if not (folha and rede and tubo and data):
+        raise LeituraRecusada(f'Aba {aba}: confira No. Folha, data, rede e diâmetro em milímetros no cabeçalho.')
+    informado = str(campos.get('CONTRATO NO') or campos.get('CONTRATO') or '').strip()
+    if informado and norm_contrato(informado) != contrato:
+        raise LeituraRecusada(f'Aba {aba}: o contrato informado ({informado}) diverge do contrato da obra ({contrato}).')
+    if not informado and 'MORRO DA CRUZ' not in norm_txt(str(local)):
+        raise LeituraRecusada(f'Aba {aba}: informe o contrato ou identifique Morro da Cruz no campo LOCAL.')
+    de = int(tubo['dn'])
+    pontos = []
+    for numero, linha in enumerate(linhas[inicio:], inicio + 1):
+        inteira, fracao = _celula(linha, 2), _celula(linha, 3)
+        if _celula(linha, 0) in (None, '') and fracao in (None, '') and _numero_locacao(inteira) is None:
+            continue
+        i, f = _numero_locacao(inteira), _numero_locacao(fracao)
+        if i is None or i < 0 or i != int(i) or f is None or not 0 <= f < ESTACA_M:
+            raise LeituraRecusada(f'Aba {aba}, linha {numero}: estaca inteira ou fração inválida.')
+        m = round(i * ESTACA_M + f, 3)
+        acum, diam = _celula(linha, 30), _celula(linha, 13)
+        if acum not in (None, '', '-'):
+            acumulada = _numero_locacao(acum)
+            if acumulada is None:
+                raise LeituraRecusada(f'Aba {aba}, linha {numero}: distância acumulada inválida.')
+            if abs(acumulada - m) > TOL:
+                raise LeituraRecusada(f'Aba {aba}, linha {numero}: a distância acumulada diverge da estaca.')
+        if diam not in (None, '', '-') and ((v := _numero_locacao(diam)) is None or abs(v * 1000 - de) > TOL):
+            raise LeituraRecusada(f'Aba {aba}, linha {numero}: diâmetro em metros diverge do cabeçalho.')
+        if pontos and m < pontos[-1]['dist_acumulada']:
+            raise LeituraRecusada(f'Aba {aba}, linha {numero}: estaca fora de ordem.')
+        pontos.append({'elemento': str(_celula(linha, 1) or '').strip(), 'dist_acumulada': m, 'dn_mm': de,
+                       'aba': aba, 'linha': numero})
+    if len(pontos) < 2 or pontos[0]['dist_acumulada'] == pontos[-1]['dist_acumulada']:
+        raise LeituraRecusada(f'Aba {aba}: informe pelo menos duas estacas distintas.')
+    return {'aba': aba, 'folha': int(folha[1]), 'total': int(folha[2]), 'data': data, 'rede': rede[0],
+            'de': de, 'material': tubo['mat'].upper(), 'local': str(local), 'contrato_informado': bool(informado),
+            'pontos': pontos}
+
+
+def ler_locacao(dados, contrato, hoje=None):
+    """Lê a tabela de estacas e preserva a aba e linha da origem para a conferência."""
+    folhas = [f for aba, linhas in _abas_planilha(dados) if (f := _locacao_folha(aba, linhas, contrato))]
+    if not folhas:
+        raise LeituraRecusada('A planilha de locação precisa ter as colunas PV e ESTACAS.')
+    folhas.sort(key=lambda f: f['folha'])
+    primeira = folhas[0]
+    n = primeira['total']
+    if n != len(folhas) or [f['folha'] for f in folhas] != list(range(1, n + 1)):
+        raise LeituraRecusada(f'Folhas de locação faltando ou repetidas. O cabeçalho indica {n} folha(s).')
+    chaves = ('total', 'data', 'rede', 'de', 'material')
+    if any(any(f[c] != primeira[c] for c in chaves) for f in folhas):
+        raise LeituraRecusada('Folhas da locação divergem na rede, data, diâmetro, material ou total de folhas.')
+    if primeira['data'] > (hoje or RL.hoje().isoformat()):
+        raise LeituraRecusada('A planilha de locação tem data futura.')
+    pontos, resumo = [], []
+    for f in folhas:
+        ini, fim = (f['pontos'][i]['dist_acumulada'] for i in (0, -1))
+        if pontos and ini != pontos[-1]['dist_acumulada']:
+            raise LeituraRecusada(f'Aba {f["aba"]}: a estaca inicial não coincide com o fim da folha anterior.')
+        pontos.extend(f['pontos'])
+        resumo.append({'aba': f['aba'], 'folha': f['folha'], 'ini_m': ini, 'fim_m': fim})
+    ext = round(pontos[-1]['dist_acumulada'] - pontos[0]['dist_acumulada'], 3)
+    titulo = f'{primeira["rede"]} · {primeira["material"]} DE {primeira["de"]}'
+    perfil = sorted({(p['dist_acumulada'], chave_elemento(p['elemento']) or '') for p in pontos})
+    impressao = hashlib.sha256(json.dumps([contrato, titulo, primeira['data'], perfil]).encode()).hexdigest()
+    avisos = [] if all(f['contrato_informado'] for f in folhas) else [f'Contrato em branco na planilha. Obra: {contrato}.']
+    return {'cabecalho': {'numero': f'locacao:{impressao}', 'contrato': contrato, 'data': primeira['data'],
+                          'total_folhas': n, 'titulo': titulo, 'localizacao': primeira['local'], 'bloco': 'LOCAÇÃO'},
+            'grupos': [{'titulo': titulo, 'linhas': pontos, 'extensao': ext, 'dn_mm': primeira['de'],
+                        'material': primeira['material']}],
+            'impressao_dados': impressao, 'total_geral': ext, 'resumo': resumo, 'assinaturas': [], 'notas': [],
+            'avisos': avisos, 'fonte': {'extrator': f'locação {tipo_planilha(dados)}', 'paginas': n},
+            'verificacoes': [], 'resultado': {'aceita': True, 'motivos': []}, 'leitor': VERSAO}
 
 
 # ------------------------------------------------------------------------------------------------ cabeçalho
@@ -877,7 +996,6 @@ def verificar(ns, contrato_obra=None, hoje=None, inicio_contrato=None, contratad
         return a is not None and b is not None and abs(a - b) <= TOL
 
     cab = ns['cabecalho']
-    topo = cab.get('modelo') == 'TOPOGRAFIA'        # ns_topografia: a planilha da topografia, sem segmentos nem RESUMO
     falta = [k for k in ('numero', 'contrato', 'data', 'folha', 'total_folhas') if cab.get(k) in (None, '')]
     add('E01', 'ERRO', not falta, 'cabeçalho completo (NS nº, contrato, data válida, folha)' + (f': falta {falta}' if falta else ''))
     folhas = ns.get('folhas', [])
@@ -893,10 +1011,7 @@ def verificar(ns, contrato_obra=None, hoje=None, inicio_contrato=None, contratad
     obrig = [(gi, li) for gi, li, l in linhas if None in (l['estaca_m'], l['dist_parcial'], l['dist_acumulada'])]
     add('E04', 'ERRO', not obrig, 'estaca, parcial e acumulada em todas as linhas', linhas=obrig)
     sem_el = [(gi, li) for gi, li, l in linhas if not l['elemento']]
-    if topo:                                        # na topografia, a estaca inteira não tem elemento: é o normal
-        add('E07', 'INFO', True, f'{len(sem_el)} linha(s) de estaca sem elemento (normal no modelo da topografia)')
-    else:
-        add('E07', 'AVISO', not sem_el, 'elemento escrito em todas as linhas', linhas=sem_el)
+    add('E07', 'AVISO', not sem_el, 'elemento escrito em todas as linhas', linhas=sem_el)
     inc = [(gi, li, l['incerto']) for gi, li, l in linhas if l.get('incerto')]
     add('E05', 'ERRO', not inc, 'nenhuma célula com posição incerta: célula vazia posta pela ordem e não confirmada '
         'por âncora nem pela 2ª leitura; bloqueia até a confirmação na tela de revisão', linhas=inc)
@@ -930,23 +1045,6 @@ def verificar(ns, contrato_obra=None, hoje=None, inicio_contrato=None, contratad
         cont = g.get('continua_de')
         add('A07', 'AVISO', ok, f'{tg}: começa com parcial 0 e acumulada 0, ou num ponto de grupo anterior'
             + (f' (continua de {cont["elemento"]!r} em {cont["acumulada"]} m do grupo {cont["grupo"]})' if cont else ''))
-        if topo:                                    # modelo da topografia: sem segmentos escritos nem RESUMO
-            ext = g['extensao'] if g['extensao'] is not None else g['soma_parcial']
-            add('T01', 'ERRO', igual(ext, g['soma_parcial']),
-                f'{tg}: soma das parciais ({g["soma_parcial"]}) = extensão pelas acumuladas ({ext})')
-            e = []
-            for li, l in enumerate(ls):
-                m = re.match(r'^\s*(\d+)\s*\+\s*([\d.,]+)\s*=\s*(.+)$', l.get('obs') or '')
-                if not m:
-                    continue
-                try:
-                    est = int(m.group(1)) * ESTACA_M + num_br(m.group(2).replace('.', ','))
-                except ValueError:
-                    continue
-                if not igual(est, l['estaca_m']) or chave_elemento(m.group(3)) != l['chave']:
-                    e.append(li)
-            add('T02', 'AVISO', not e, f'{tg}: a OBSERVAÇÃO (estaca = elemento) bate com a linha', linhas=e)
-            continue
         bad_m, bad_n = [], []
         for s in g['segmentos']:
             if not s['entre']:
@@ -972,14 +1070,13 @@ def verificar(ns, contrato_obra=None, hoje=None, inicio_contrato=None, contratad
             ok = rs[0]['dn_mm'] in (None, g['dn_mm']) and (rs[0]['material'] or '') in ('', g['material'] or '')
             add('A12', 'ERRO', ok, f'{tg}: material/DN do grupo ({g["material"]} {g["dn_mm"]}) = RESUMO '
                 f'({rs[0]["material"]} {rs[0]["dn_mm"]})')
-    if not topo:
-        soma_res = _r(sum(r['metros'] or 0 for r in ns['resumo']))
-        add('A13', 'ERRO', igual(soma_res, ns['total_geral']), f'soma do RESUMO ({soma_res}) = TOTAL GERAL ({ns["total_geral"]})')
-        sem_g = [r['descricao'] for r in ns['resumo'] if r.get('grupo') is None and r.get('metros') is not None]
-        add('A14', 'ERRO', ns['resumo'] and not sem_g, 'há RESUMO e cada linha em metros corresponde a um grupo', detalhes=sem_g)
-        chaves = {l['chave'] for _, _, l in linhas}
-        orf = [n['elemento'] for n in ns['notas'] if n['chave'] and n['chave'] not in chaves]
-        add('A15', 'AVISO', not orf, 'NOTAS citam elementos da tabela', detalhes=orf)
+    soma_res = _r(sum(r['metros'] or 0 for r in ns['resumo']))
+    add('A13', 'ERRO', igual(soma_res, ns['total_geral']), f'soma do RESUMO ({soma_res}) = TOTAL GERAL ({ns["total_geral"]})')
+    sem_g = [r['descricao'] for r in ns['resumo'] if r.get('grupo') is None and r.get('metros') is not None]
+    add('A14', 'ERRO', ns['resumo'] and not sem_g, 'há RESUMO e cada linha em metros corresponde a um grupo', detalhes=sem_g)
+    chaves = {l['chave'] for _, _, l in linhas}
+    orf = [n['elemento'] for n in ns['notas'] if n['chave'] and n['chave'] not in chaves]
+    add('A15', 'AVISO', not orf, 'NOTAS citam elementos da tabela', detalhes=orf)
 
     # ---- regras da obra
     c_ns, c_obra = norm_contrato(cab.get('contrato')), norm_contrato(contrato_obra)
@@ -1098,17 +1195,6 @@ def conferir_texto_croqui(texto, cab):
     if datas and cab.get('data') and cab['data'] not in datas:
         br = lambda d: date.fromisoformat(d).strftime('%d/%m/%Y')
         avisos.append(f'a data do croqui ({", ".join(br(d) for d in sorted(datas))}) não é a da nota ({br(cab["data"])})')
-    if cab.get('numero_int') is None:          # NS sem número (modelo da topografia): confere a rede e o DN do título
-        tit = sem_acento(cab.get('titulo') or '').upper()
-        rx_rede = r'(?<![A-Z])REDE\s*0*(\d{1,3})(?!\d)'
-        rede_ns, redes = {int(x) for x in re.findall(rx_rede, tit)}, {int(x) for x in re.findall(rx_rede, t)}
-        if rede_ns and redes and not rede_ns & redes:
-            avisos.append(f'o croqui é da rede {", ".join(map(str, sorted(redes)))}, e a nota é da rede '
-                          f'{", ".join(map(str, sorted(rede_ns)))}')
-        md = RX_MAT_DESC.search(cab.get('titulo') or '')
-        dns = {int(x) for x in re.findall(r'(?:Ø|∅|\bDN|\bDE|D=)\s*(\d{2,3})(?!\d)', t)} & DES_COMERCIAIS
-        if md and dns and int(md.group('dn')) not in dns:
-            avisos.append(f'o croqui traz DN {", ".join(map(str, sorted(dns)))}, e a nota é DN {md.group("dn")}')
     return avisos
 
 
@@ -1145,29 +1231,6 @@ def ler(dados, contrato_obra=None, hoje=None, inicio_contrato=None, planilha=Non
             ns['fonte']['conferido_com'] = {'erro': f'{type(e).__name__}: {e}'}
     ns.update(verificar(ns, contrato_obra=contrato_obra, hoje=hoje, inicio_contrato=inicio_contrato))
     return ns
-
-
-def ler_documentos(pdf=None, planilha=None, contrato_obra=None, hoje=None, inicio_contrato=None):
-    """A NS pelo que veio no envio: o PDF (com a planilha do modelo Caesb, que confere a leitura), a planilha do modelo
-    Caesb sozinha, ou a planilha do modelo da topografia (ns_topografia; com o PDF junto, o PDF fica guardado e a leitura
-    vem da planilha). Nada lido: LeituraRecusada."""
-    if planilha:
-        import ns_topografia as T                  # import tardio: ns_topografia usa este módulo
-        if T.eh_modelo_topografia(planilha):
-            ns = T.ler(planilha, contrato_obra=contrato_obra, hoje=hoje, inicio_contrato=inicio_contrato)
-            if pdf:
-                ns['avisos'].append('o PDF fica guardado como cópia; a leitura vem da planilha (modelo da topografia)')
-            return ns
-    if pdf:
-        return ler(pdf, contrato_obra, hoje, inicio_contrato, planilha=planilha)
-    if planilha:
-        paginas = ler_planilha(planilha)
-        ns = parse_texto(paginas, {'extrator': f'planilha {tipo_planilha(planilha) or ""}'.strip(), 'posicoes_fieis': True,
-                                   'paginas': len(paginas), 'sha256': hashlib.sha256(planilha).hexdigest(),
-                                   'bytes': len(planilha)})
-        ns.update(verificar(ns, contrato_obra=contrato_obra, hoje=hoje, inicio_contrato=inicio_contrato))
-        return ns
-    raise LeituraRecusada('Envie o PDF ou a planilha (.xlsx ou .xls) da nota de serviço.')
 
 
 if __name__ == '__main__':      # conferência manual: python ns_leitura.py NS.pdf [contrato da obra]

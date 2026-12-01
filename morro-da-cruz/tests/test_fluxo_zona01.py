@@ -40,6 +40,8 @@ class PilotoZona01(unittest.TestCase):
         cls.rel = importar.executar(cls.db, "APLICACAO", cfg=cfg_teste_real(), dir_relatorios=os.path.join(cls.tmp, "relatorios"))
         liberar_tudo(cls.db)                       # a execução exige a liberação topográfica (D-20)
         cls.c = S.conectar(cls.db)
+        from equipes_teste import cadastrar
+        cadastrar(cls.c)
         cls.fotos = os.path.join(cls.tmp, "fotos")
         cls.med = S.criar_medicao(cls.c, 1, "2026-10-01", "2026-10-31")
         for t in ("MANHA", "TARDE"):
@@ -101,11 +103,37 @@ class PilotoZona01(unittest.TestCase):
         por = {l["servico"]: l for l in ls}
         self.assertEqual((por["ASSENTAMENTO"]["item"], por["ASSENTAMENTO"]["status"]), ("2.2_5.8.44", "PROPOSTO"))
         self.assertAlmostEqual(por["ASSENTAMENTO"]["quantidade"], 76.55)
-        # soldas: só as verificadas e aprovadas (11), não a estimativa ⌈76,55/6⌉ = 13; regra contratual pendente
-        self.assertEqual((por["SOLDA"]["status"], por["SOLDA"]["quantidade"]), ("PENDENTE", 11))
-        self.assertIn("APROVADAS", por["SOLDA"]["motivo"])
-        self.assertEqual(por["LASTRO"]["status"], "PENDENTE")
+        # Só as 11 soldas verificadas e aprovadas entram no item do contrato.
+        solda = por["SOLDA ELETROFUSAO DE63"]
+        self.assertEqual((solda["status"], solda["quantidade"], solda["item"]), ("PROPOSTO", 11, "2.2_5.8.47"))
         self.assertTrue(all(l["material_id"] is None for l in ls))        # nenhum regime de material
+        # D-249: os 14 serviços da 06.1 que não tinham item
+        tid = S.alvo(c, "TRECHO", TR)["id"]
+        conf = dict(c.execute(
+            """SELECT q.servico, SUM(q.confirmado) FROM apontamento_quantidades q JOIN apontamentos ap ON ap.id=q.apontamento_id
+               WHERE ap.alvo_tipo='TRECHO' AND ap.alvo_id=? AND ap.anulado_por IS NULL GROUP BY q.servico""", (tid,)).fetchall())
+        de = lambda serv: {l["item"]: l["quantidade"] for l in ls if l["servico"] == serv}
+        self.assertEqual((por["LASTRO"]["item"], por["LASTRO"]["status"]), ("2.2_5.5.4", "PROPOSTO"))
+        ate, funda = S.divisao_profundidade(S.alvo(c, "TRECHO", TR))
+        self.assertAlmostEqual(ate + funda, 1.0)
+        self.assertTrue(0 < funda < ate)                                  # TR001 tem um pouco de vala acima de 1,5 m
+        for serv, raso, fundo in (("ATERRO AREIA", "2.2_5.4.1", "2.2_5.4.2"), ("REATERRO", "2.2_5.4.21", "2.2_5.4.20")):
+            q = de(serv)
+            self.assertEqual(set(q), {raso, fundo}, serv)
+            self.assertAlmostEqual(q[raso], conf[serv] * ate, places=3)
+            self.assertAlmostEqual(q[fundo], conf[serv] * funda, places=3)
+        self.assertEqual(set(de("CARGA")), {"2.2_5.4.7", "2.2_5.14.1"})  # a mesma quantidade na carga e no espalhamento
+        self.assertTrue(all(abs(v - conf["CARGA"]) < 1e-3 for v in de("CARGA").values()))
+        self.assertEqual(set(de("CARGA DE ROCHA")), {"2.2_5.4.7"})
+        self.assertEqual(set(de("ESC. PONTALETE >=1,25 M <1,5 M")), {"2.2_5.5.3"})
+        self.assertNotIn("TRANSPORTE A GRANEL", conf)                    # não é apontado: vem da carga × km
+        volume = conf["CARGA"] + conf["CARGA DE ROCHA"]
+        self.assertEqual({k: round(v, 2) for k, v in de("TRANSPORTE A GRANEL").items()},
+                         {"2.2_5.4.23": round(volume * 30, 2), "2.2_5.4.22": round(volume * 14.85, 2)})
+        self.assertEqual((por["TAPUME DESC. MÓVEL"]["item"], por["TAPUME DESC. MÓVEL"]["status"]), ("2.2_5.3.2", "PROPOSTO"))
+        self.assertEqual((por["PLACA SINALIZAÇÃO"]["item"], por["PLACA SINALIZAÇÃO"]["status"]), ("2.2_5.14.6", "PROPOSTO"))
+        for serv in ("FURO SOND.", "SINALIZAÇÃO NOTURNA", "PASSADIÇO - CHAPA DE AÇO (VEÍCULOS)", "PASSADIÇO - TÁBUAS (PEDESTRE)"):
+            self.assertEqual((por[serv]["status"], por[serv]["restricao"], por[serv]["bm_item_id"]), ("PENDENTE", "EXTRACONTRATUAL", None), serv)
         self.assertTrue(r["teste"])
         # valor = só PROPOSTOS, na ordem do BM
         itens = {}
@@ -116,7 +144,39 @@ class PilotoZona01(unittest.TestCase):
         esperado = R.totalizar_bm([tuple(v) for v in itens.values()], 0.1528, 0.2148, -1 + (1 - 0.1404))["total"]
         self.assertAlmostEqual(r["gavetas"][1]["valor"], esperado, places=2)
 
-    def test_04_mnd_sem_substituicao_automatica(self):
+    def test_03b_placa_passa_do_contrato_e_o_excedente_fica_pendente(self):
+        """D-249: tapume e placa só até a quantidade do item no contrato; o excedente fica PENDENTE (EXCEDE_CONTRATO)."""
+        c = self.c
+        bm = S._bm_item(c, "2.2_5.14.6")                                 # placa: 8 m² no contrato
+        ja = S._ja_proposto_no_item(c, "TESTE", "2.2_5.14.6")
+        outro = S.alvo(c, "TRECHO", "Zona01_PB01_Rede_TR002")["id"]
+        with S.transacao(c):
+            S._lancar_no_limite(c, self.med, "PLACA SINALIZAÇÃO", bm, "M2", 10.0, "TRECHO", outro)
+        ls = {l["servico"]: l for l in self.lanc(outro)[1]}
+        self.assertAlmostEqual(ls["PLACA SINALIZAÇÃO"]["quantidade"], 8 - ja, places=3)
+        self.assertEqual(ls["PLACA SINALIZAÇÃO"]["status"], "PROPOSTO")
+        exc = ls["PLACA SINALIZAÇÃO (EXCEDENTE)"]
+        self.assertEqual((exc["status"], exc["restricao"], exc["item"]), ("PENDENTE", "EXCEDE_CONTRATO", "2.2_5.14.6"))
+        self.assertAlmostEqual(exc["quantidade"], 10 - (8 - ja), places=3)
+        self.assertAlmostEqual(S._ja_proposto_no_item(c, "TESTE", "2.2_5.14.6"), 8.0, places=3)
+        with S.transacao(c):                                             # sem saldo: tudo fica PENDENTE
+            S._lancar_no_limite(c, self.med, "PLACA SINALIZAÇÃO", bm, "M2", 1.0, "TRECHO", S.alvo(c, "TRECHO", "Zona01_PB01_Rede_TR003")["id"])
+        ls = self.lanc(S.alvo(c, "TRECHO", "Zona01_PB01_Rede_TR003")["id"])[1]
+        self.assertEqual([(l["servico"], l["status"]) for l in ls], [("PLACA SINALIZAÇÃO (EXCEDENTE)", "PENDENTE")])
+        c.execute("DELETE FROM medicao_lancamentos WHERE alvo_id IN (?,?)", (outro, S.alvo(c, "TRECHO", "Zona01_PB01_Rede_TR003")["id"]))
+        c.commit()
+
+    def test_03c_recomposicao_de_asfalto_em_tres_itens(self):
+        """D-250: asfalto em m² e espessura: imprimação e pintura de ligação em m², concreto asfáltico em m³."""
+        c = self.c
+        with self.assertRaisesRegex(S.RegraViolada, "espessura"):
+            S.recomposicao_ok(c, "TRECHO", TR, "ASFALTO", 10, D)
+        S.recomposicao_ok(c, "TRECHO", TR, "ASFALTO", 10, D, espessura_cm=5)
+        ls = [l for l in self.lanc(S.alvo(c, "TRECHO", TR)["id"])[1] if l["gaveta"] == 4]
+        self.assertEqual(sorted((l["item"], round(l["quantidade"], 4), l["status"]) for l in ls),
+                         [("2.2_5.9.2", 10.0, "PROPOSTO"), ("2.2_5.9.4", 10.0, "PROPOSTO"), ("2.2_5.9.5", 0.5, "PROPOSTO")])
+
+    def test_04_mnd_de63_na_perfuracao_direcional(self):
         c = self.c
         S.apontar(c, D, "Zona02", "TRECHO", MND, concluido_100=True)
         for cat in ("SINALIZACAO", "EXECUCAO", "CONCLUIDO"):
@@ -125,9 +185,17 @@ class PilotoZona01(unittest.TestCase):
         S.ok_fiscalizacao(c, "TRECHO", MND, "eng", D)
         _, ls = self.lanc(S.alvo(c, "TRECHO", MND)["id"])
         ass = [l for l in ls if l["servico"] == "ASSENTAMENTO"][0]
-        self.assertEqual(ass["status"], "PENDENTE")
-        self.assertIsNone(ass["bm_item_id"])
-        self.assertIn("MND", ass["motivo"])
+        # D-238: o MND de DE 63 vai para a perfuração direcional 5.16.7, nunca para o item de vala da 06.1
+        self.assertEqual((ass["status"], ass["item"]), ("PROPOSTO", "2.2_5.16.7"))
+        self.assertNotIn("TRANSPORTE A GRANEL", {l["servico"] for l in ls})   # MND: sem serviços de vala
+        # D-250: calçada no 5.9.3 só até os 156,36 m² do contrato; o resto fica PENDENTE para o ofício
+        S.recomposicao_ok(c, "TRECHO", MND, "CALÇADA", 200, D)
+        cal = {l["servico"]: l for l in self.lanc(S.alvo(c, "TRECHO", MND)["id"])[1] if l["gaveta"] == 4}
+        self.assertEqual((cal["RECOMPOSIÇÃO CALÇADA"]["item"], cal["RECOMPOSIÇÃO CALÇADA"]["status"]), ("2.2_5.9.3", "PROPOSTO"))
+        self.assertAlmostEqual(cal["RECOMPOSIÇÃO CALÇADA"]["quantidade"], 156.36, places=2)
+        exc = cal["RECOMPOSIÇÃO CALÇADA (EXCEDENTE)"]
+        self.assertEqual((exc["status"], exc["restricao"]), ("PENDENTE", "EXCEDE_CONTRATO"))
+        self.assertAlmostEqual(exc["quantidade"], 200 - 156.36, places=2)
 
     def test_05_no18_material_fica_pendente(self):
         c = self.c

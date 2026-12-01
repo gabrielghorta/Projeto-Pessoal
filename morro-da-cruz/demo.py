@@ -28,12 +28,12 @@ import servicos as S  # noqa: E402
 PASTA = os.path.join(caminhos.PASTA, "dados_demo")
 DB = os.path.join(PASTA, "obra.db")
 SENHA = "demo-morro-123"
-USUARIOS = (("admin.demo", "Administração (demo)", "ADMINISTRACAO", None),
+USUARIOS = (("fiscal.demo", "Fiscalização (demo)", "FISCALIZACAO", None),
+            ("admin.demo", "Administração (demo)", "ADMINISTRACAO", None),
             ("eng.demo", "Engenharia (demo)", "ENGENHARIA", None),
             ("eng2.demo", "Engenharia 2 (demo)", "ENGENHARIA", None),
             ("almox.demo", "Almoxarifado (demo)", "ALMOXARIFADO", None),
             ("almox2.demo", "Almoxarifado 2 (demo)", "ALMOXARIFADO", None),
-            ("equipe.demo", "Encarregado Zona01 (demo)", "EQUIPE", "Zona01"),
             ("topo.demo", "Topografia (demo)", "TOPOGRAFIA", None),
             ("cadastro.demo", "Cadastro (demo)", "CADASTRO", None))
 
@@ -61,8 +61,8 @@ def criar(pasta=None):
         rel = importar.aplicar(db, I.DIR_PLANILHAS, cfg=cfg_demonstracao(), dir_relatorios=os.path.join(pasta, "relatorios"))
     except importar.ImportacaoReprovada as e:
         importar.imprimir(e.relatorio)
-        raise SystemExit("A importação de demonstração foi reprovada (veja o relatório acima). Se as planilhas não são as do "
-                         "CTRL-01 (mesmo SHA-256), a demonstração não tem conjunto de controles para elas.")
+        raise SystemExit("A importação de demonstração foi reprovada (veja o relatório acima). Se as planilhas não são as de "
+                         "um conjunto de config/controles.json (mesmo SHA-256), a demonstração não tem controles para elas.")
     print(f"Importação: {rel['status']}")
     c = S.conectar(db)
     try:

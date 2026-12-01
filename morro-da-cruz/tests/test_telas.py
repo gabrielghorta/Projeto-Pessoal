@@ -157,12 +157,16 @@ class TestPaginaECodigo(unittest.TestCase):
     """Guarda contra tela quebrada: o menu, as seções e os elementos usados pelo JavaScript precisam existir no HTML."""
 
     def setUp(self):
-        self.html, self.js = ler("index.html"), ler("app.js") + ler("iluminado.js") + ler("planejamento.js") + ler("notas.js") + ler("apropriacao.js")
+        self.html = ler("index.html")
+        self.js = "\n".join(ler(arq) for arq in (
+            "app.js", "equipes.js", "iluminado.js", "planejamento.js", "notas.js",
+            "apropriacao.js", "assistente.js", "fiscalizacao.js",
+        ))
         self.ids = set(re.findall(r'id="([^"]+)"', self.html))
 
     def test_cada_item_do_menu_abre_uma_tela_que_existe(self):
         telas = set(re.findall(r"^\s{2}(\w+): \{ titulo:", self.js, re.M))
-        self.assertEqual(len(telas), 13)                    # D-199: Início, Mapa iluminado e as 11 subabas
+        self.assertEqual(len(telas), 15)                    # D-199, D-219 e Fiscalização (D-229)
         for t in telas:
             self.assertIn("aba-" + t, self.ids, t)
         for t in set(re.findall(r'data-tela="(\w+)"', self.html)):
@@ -179,7 +183,8 @@ class TestPaginaECodigo(unittest.TestCase):
     def test_nomes_globais_sem_repeticao_entre_os_scripts(self):
         """Os scripts da página dividem o mesmo escopo global: um const/let repetido derruba o script que vem depois."""
         vistos = {}
-        for arq in ("app.js", "solicitacoes.js", "iluminado.js", "planejamento.js", "notas.js", "apropriacao.js"):
+        for arq in ("app.js", "equipes.js", "solicitacoes.js", "iluminado.js", "planejamento.js", "notas.js",
+                    "apropriacao.js", "fiscalizacao.js"):
             for m in re.finditer(r"^(?:async\s+)?(?:function\s+|const\s+|let\s+)(\w+)", ler(arq), re.M):
                 self.assertNotIn(m.group(1), vistos, f"{m.group(1)} declarado em {vistos.get(m.group(1))} e em {arq}")
                 vistos[m.group(1)] = arq
@@ -241,6 +246,22 @@ class TestPaginaECodigo(unittest.TestCase):
         self.assertIn("function desenharNos(", pln)
         self.assertIn("zonaDoTrecho(t)", re.search(r"function linhasTracejadas\(.*?\n\}", ilu, re.S).group(0))
 
+    def test_zona_em_foco_mostra_as_outras_frentes_em_cinza(self):
+        """05/11/2026: com uma zona em foco, os trechos das outras frentes ficam por baixo, finos e cinza, nos dois mapas.
+        A rede da zona não parece cortada onde a 06.1 passa o tubo para a zona vizinha ou para a Subadutora (ex.: o 160
+        do VM-3.2 segue pela Zona 05 e volta para a Zona 03). Eles não se tocam e entram também na cópia do gesto."""
+        pln, ilu, css = ler("planejamento.js"), ler("iluminado.js"), ler("app.css")
+        self.assertIn("$('#plnFora').innerHTML = PLN.zona ? htmlFora(GERAL.trechos.filter(t => !naFrente(t))) : '';", pln)
+        self.assertIn("$('#iluFora').innerHTML = ILU.zona ? htmlFora(GERAL.trechos.filter(t => !naFrenteIlu(t))) : '';", ilu)
+        self.assertIn('<g id="plnFora"></g>', pln)
+        self.assertIn('<g id="iluFora"></g>', ilu)
+        self.assertIn("grupoForaCopia(", re.search(r"function copiaPln\(.*?\n\}", pln, re.S).group(0))
+        self.assertIn("grupoForaCopia(", re.search(r"function copiaIlu\(.*?\n\}", ilu, re.S).group(0))
+        self.assertIn("tocavel: t => naFrente(t)", pln)                   # fora da frente continua sem toque
+        self.assertIn("legendaFora()", pln)
+        self.assertIn("legendaFora()", ilu)
+        self.assertIn(".tr-fora {", css)
+
     def test_mapa_do_dados_da_obra_tela_cheia_vista_e_zonas(self):
         """Fluxo integrado (23/10/2026): tela cheia de verdade (API e a classe para o Safari do iPhone), a vista guardada na
         sessão (o mapa não volta sozinho para a obra inteira); com uma zona em foco, as outras não respondem e só se troca de
@@ -264,10 +285,8 @@ class TestPaginaECodigo(unittest.TestCase):
     def secao(self, tela):
         return re.search(r'<section class="aba" id="aba-' + tela + r'">.*?\n  </section>', self.html, re.S).group(0)
 
-    def test_menu_d199_quatro_abas_onze_subabas_e_paginas(self):
-        """Menu novo (D-199, 03/11/2026): 4 abas (Mapa iluminado, Execução, Almoxarifado, Administrativo) e 11 subabas;
-        Topografia, Cadastro de campo, Interferências, Pedir material e Cronograma viraram páginas; as subabas longas
-        ganharam páginas. Um componente de páginas só (chips, endereço, lembrança na sessão)."""
+    def test_menu_grupos_e_paginas(self):
+        """Os grupos de D-199 e a aba Fiscalização (D-229) usam o mesmo componente de páginas."""
         app = ler("app.js")
         corpo = re.search(r"const TELAS = \{.*?\n\};", app, re.S).group(0)
         grupos = {"grupo-campo": ["campo", "notas", "diario"], "planejamento": ["mapa", "almox", "compras"],
@@ -281,11 +300,12 @@ class TestPaginaECodigo(unittest.TestCase):
         blocos = re.split(r"^\s{2}(\w+): \[", re.search(r"const PAGINAS = \{.*?\n\};", app, re.S).group(0), flags=re.M)[1:]
         paginas = {t: re.findall(r"\['(\w+)', '[^']+', \(\) =>", b) for t, b in zip(blocos[::2], blocos[1::2])}
         self.assertEqual(paginas["compras"], ["requisicoes", "notas", "fornecedores"])
-        self.assertEqual(paginas["notas"], ["dia", "servico", "topografia", "cadastro"])
-        self.assertEqual(paginas["campo"], ["apropriacao", "apontamento", "fotos", "clima", "interferencia"])
+        self.assertEqual(paginas["notas"], ["servico", "topografia", "cadastro"])
+        self.assertEqual(paginas["campo"], ["apropriacao", "apontamento", "fotos", "interferencia"])
         self.assertEqual(paginas["almox"], ["dia", "receber", "saldo", "inventario", "tubos"])
         self.assertEqual(paginas["lev"], ["lev", "cronograma"])
-        self.assertEqual(set(paginas), {t for ts in grupos.values() for t in ts})       # toda subaba tem páginas
+        self.assertEqual(paginas["fiscalizacao"], ["painel", "pronto", "aprovar", "historico"])
+        self.assertEqual(set(paginas), {t for ts in grupos.values() for t in ts} | {"fiscalizacao"})
         for tela, ps in paginas.items():
             sec = self.secao(tela)
             self.assertEqual(sorted(re.findall(r'data-pagina="(\w+)"', sec)), sorted(ps), tela)
@@ -305,7 +325,8 @@ class TestPaginaECodigo(unittest.TestCase):
         node = shutil.which("node")
         if not node:
             self.skipTest("sem Node")
-        for arq in ("app.js", "solicitacoes.js", "iluminado.js", "planejamento.js", "notas.js", "apropriacao.js", "mapa_iluminado.js"):
+        for arq in ("app.js", "equipes.js", "solicitacoes.js", "iluminado.js", "mapa_fundo.js", "planejamento.js",
+                    "notas.js", "apropriacao.js", "mapa_iluminado.js", "fiscalizacao.js"):
             r = subprocess.run([node, "--check", os.path.join(WEB, arq)], capture_output=True, text=True, timeout=30)
             self.assertEqual(r.returncode, 0, f"{arq}: {r.stderr[-400:]}")
 
@@ -441,7 +462,7 @@ console.log(JSON.stringify(r));
     def test_ids_unicos_e_scripts_carregados(self):
         todos = re.findall(r'id="([^"]+)"', self.html)
         self.assertEqual(len(todos), len(set(todos)))
-        self.assertIn('<script src="/app.js"></script>\n<script src="/solicitacoes.js"></script>\n<script src="/iluminado.js"></script>\n<script src="/planejamento.js"></script>\n'
+        self.assertIn('<script src="/app.js"></script>\n<script src="/equipes.js"></script>\n<script src="/solicitacoes.js"></script>\n<script src="/iluminado.js"></script>\n<script src="/mapa_fundo.js"></script>\n<script src="/planejamento.js"></script>\n'
                       '<script src="/notas.js"></script>\n<script src="/apropriacao.js"></script>', self.html)
 
 

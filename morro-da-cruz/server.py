@@ -8,6 +8,7 @@ tratado como "do próprio computador" (sem /configurar e sem entrar sem senha) e
 Secure, porque a hospedagem entrega só por https.
 """
 import argparse
+import hashlib
 import json
 import logging
 import logging.handlers
@@ -24,6 +25,7 @@ from urllib.parse import parse_qs, quote, urlparse
 
 import acesso as A
 import apropriacao as AP
+import assistente as IA
 import caminhos
 import backup
 import compras as C
@@ -32,12 +34,17 @@ import recebimento as REC
 import cronograma as CR
 import dados_obra as DO
 import diario as DI
+import equipes as EQ
+import fiscalizacao as F
+import fiscalizacao_email as FE
 import documentos as D
 import drive as DR
 import medicao as M
 import notas_servico as NS
+import ns_locacao as NLOC
 import pacote_medicao as PM
 import planejamento as P
+import relatorio_mensal as RMEN
 import relatorios as RL
 import exportar
 import lev as LV
@@ -55,6 +62,7 @@ LOCK = threading.Lock()
 CONN = None
 DB_PATH = S.DB_PADRAO
 DEMONSTRACAO = False                  # banco de demonstração (dados_demo/): a interface mostra a faixa de aviso
+BANCO_ID = ""                          # identidade do banco aberto: a tela apaga rascunhos guardados quando ela muda
 LINK = False                          # link para a equipe (túnel), ligado pelo programa do escritório (iniciar.py)
 NUVEM = False                         # hospedado na nuvem (nuvem.py): todo pedido vem de fora, pelo https da hospedagem
 PORTA = 8765
@@ -100,7 +108,8 @@ def r_resumo(q, c):
         "medicao_oficial_liberada": S.medicao_oficial_liberada(c),
         "ultima_importacao": dict(ultima) if ultima else None,
         "mapa_disponivel": os.path.exists(_mapa_path()),
-        "equipes": [dict(r) for r in c.execute("SELECT * FROM equipes")],
+        "equipes": EQ.listar(c),
+        "equipes_historicas": [e for e in EQ.listar(c, historicas=True) if not e["ativa"]],
         "clima": R.CONDICOES_CLIMA,
         "contingencias": R.CONTINGENCIAS,
         "etapas": R.ETAPAS,
@@ -200,16 +209,36 @@ def r_mapa_estado(q, c):
 # ------------------------------------------------------------------ planejamento (módulo D)
 def r_equipe(q, c):
     eid = q["id"]
-    return {"funcionarios": [dict(r) for r in c.execute("SELECT * FROM funcionarios WHERE equipe_id=? ORDER BY nome", (eid,))],
-            "maquinas": [dict(r) for r in c.execute("SELECT * FROM maquinas WHERE equipe_id=? ORDER BY descricao", (eid,))]}
+    return EQ.recursos(c, eid)
+
+
+def r_equipes(q, c):
+    return {"equipes": EQ.listar(c), "empresas": {k: v[0] for k, v in EQ.EMPRESAS.items()},
+            "disponiveis": EQ.disponiveis(c)}
+
+
+def p_equipe_criar(b, c):
+    return {"id": EQ.criar(c, b.get("empresa"), b.get("nome"), b["por"])}
+
+
+def p_equipe_excluir(b, c):
+    EQ.excluir(c, b.get("equipe_id"), b["por"])
+    return {"ok": True}
+
+
+def p_equipe_retirar(b, c):
+    EQ.retirar_membro(c, b.get("equipe_id"), b.get("funcionario_id"))
+    return {"ok": True}
 
 
 def p_funcionario(b, c):
-    return {"id": c.execute("INSERT INTO funcionarios(nome,funcao,equipe_id) VALUES (?,?,?)",
-                            (b["nome"], b.get("funcao"), b["equipe_id"])).lastrowid}
+    return {"id": EQ.membro(c, b["equipe_id"], b.get("nome"), b.get("funcao"), b.get("funcionario_id"))}
 
 
 def p_maquina(b, c):
+    EQ.exigir(c, b["equipe_id"], completa=False)
+    if not str(b.get("descricao") or "").strip():
+        raise R.RegraViolada("Informe a descrição da máquina.")
     return {"id": c.execute("INSERT INTO maquinas(descricao,equipe_id) VALUES (?,?)", (b["descricao"], b["equipe_id"])).lastrowid}
 
 
@@ -343,7 +372,7 @@ def p_ok_fiscal(b, c):
 
 
 def p_recomposicao(b, c):
-    S.recomposicao_ok(c, b["alvo_tipo"], b["alvo_id"], b["tipo"], float(b["quantidade"]), b.get("data"))
+    S.recomposicao_ok(c, b["alvo_tipo"], b["alvo_id"], b["tipo"], float(b["quantidade"]), b.get("data"), b.get("espessura_cm"))
     return {"ok": True}
 
 
@@ -372,7 +401,8 @@ def p_medicao(b, c):
 
 def r_medicao(q, c):
     mid = int(q["id"])
-    return {**S.resumo_medicao(c, mid), **M.complementos(c, mid)}
+    f = F.painel(c, mid)
+    return {**S.resumo_medicao(c, mid), **M.complementos(c, mid), "fiscalizacao": f}
 
 
 def _periodo(q):
@@ -382,7 +412,9 @@ def _periodo(q):
 
 def r_relatorios(q, c):
     ini, fim = _periodo(q)
-    return RL.painel(c, ini, fim, q.get("frente") or None)
+    medicoes = [dict(r) for r in c.execute("SELECT id, numero, tipo, periodo_ini, periodo_fim, status FROM medicoes "
+                                           "ORDER BY tipo, numero")]
+    return {**RL.painel(c, ini, fim, q.get("frente") or None), "medicoes": medicoes}
 
 
 def r_medicao_elegibilidade(q, c):
@@ -399,7 +431,8 @@ def r_medicao_pacote(q, c):
     r = PM.resumo(c, int(q["id"]))
     for f in r["folhas"]:
         f["candidatas"] = [{k: x[k] for k in ("id", "arquivo", "data_hora", "categoria", "alvo_tipo", "alvo_id")}
-                           | {"alvo": S.nome_alvo(c, x["alvo_tipo"], x["alvo_id"])} for x in f["candidatas"]]
+                           | {"alvo": x.get("alvo") or S.nome_alvo(c, x["alvo_tipo"], x["alvo_id"]),
+                              "url": x.get("url") or f"/fotos/{x['arquivo']}"} for x in f["candidatas"]]
         f["linhas"] = len(f["linhas"])
     return r
 
@@ -428,6 +461,11 @@ def p_etapa_anular(b, c):
 
 
 def p_ocorrencia(b, c):
+    if b.get("categoria") == "CHUVA" and b.get("clima_condicao"):
+        if b.get("todas_equipes") is True:
+            return S.abrir_chuva_checkins(c, b.get("data"), b.get("turno"), b.get("clima_condicao"), b.get("descricao"), b["aberta_por"])
+        return {"id": S.abrir_chuva(c, b.get("data"), b.get("equipe_id"), b.get("turno"), b.get("clima_condicao"),
+                                   b.get("descricao"), b["aberta_por"], b.get("alvo_tipo"), b.get("alvo_id"))}
     return {"id": S.abrir_ocorrencia(c, b["alvo_tipo"], b["alvo_id"], b.get("tipo"), b.get("categoria"), b.get("descricao"),
                                      b.get("data"), b.get("aberta_por"), b.get("equipe_id"))}
 
@@ -557,7 +595,7 @@ def _exigir_ns(usuario, ns_ou_tipo):
     """Registrar, aplicar e anular exigem também a permissão do tipo (topografia, cadastro de campo)."""
     tipo = ns_ou_tipo if isinstance(ns_ou_tipo, str) else ns_ou_tipo["tipo"]
     if tipo == "EXECUCAO":
-        raise A.AcessoNegado("A NS do dia é enviada e anulada em Notas de serviço › NS do dia.", 403)
+        raise A.AcessoNegado("A execução da nota é enviada e anulada em Notas de serviço › Nota de serviço.", 403)
     if NS.PERMISSAO_TIPO.get(tipo):
         A.exigir(usuario, NS.PERMISSAO_TIPO[tipo])
 
@@ -574,6 +612,9 @@ def r_ns_detalhe(q, c, usuario):
     d = NS.detalhe(c, int(q["id"]))
     if not _ns_visivel(usuario, d):
         raise A.AcessoNegado("Esta nota de serviço não é de uma tela que o seu perfil abre.", 403)
+    if d["arquivo_locacao"] and d["status"] == "REGISTRADA" and any(
+            s["situacao"] in NLOC.A_CONFERIR for s in d["segmentos"]):
+        d["opcoes_locacao"] = NLOC.opcoes(c, d)
     return d
 
 
@@ -583,6 +624,11 @@ def p_ns_ler(b, c, usuario):
 
 
 def p_ns(b, c, usuario):
+    if b.get("tipo") == "SERVICO":
+        A.exigir(usuario,"ns_dia")
+        if not b.get("equipe_id"):
+            raise R.RegraViolada("A nota de serviço agora registra execução. Escolha a equipe e o clima em Notas de serviço › Nota de serviço e envie por lá.")
+        return p_ns_dia(b,c,usuario)
     _exigir_ns(usuario, b.get("tipo") or "")
     return NS.registrar(c, b.get("tipo"), b.get("pdf_b64"), b["por"], b.get("decisoes"), b.get("croqui_b64"),
                         b.get("planilha_b64"), {k: b.get(f"{k}_nome") for k in ("pdf", "croqui", "planilha")},
@@ -604,8 +650,20 @@ def p_ns_anular(b, c, usuario):
     return NS.anular(c, int(b["ns_id"]), b.get("motivo"), b["por"])
 
 
+def p_ns_locacao(b, c, usuario):
+    _exigir_ns(usuario, "TOPOGRAFIA")
+    return NLOC.enviar(c, b.get("planilha_b64"), b.get("planilha_nome"), b.get("croquis"), b["por"],
+                       b.get("zona"), b.get("pb"))
+
+
+def p_ns_locacao_vincular(b, c, usuario):
+    _exigir_ns(usuario, "TOPOGRAFIA")
+    return NLOC.vincular(c, int(b["ns_id"]), int(b["segmento_id"]), b.get("vinculos"), b["por"])
+
+
 ROTAS_NS = {"/api/ns/ler": p_ns_ler, "/api/ns": p_ns, "/api/ns/anexo": p_ns_anexo, "/api/ns/aplicar": p_ns_aplicar,
-            "/api/ns/anular": p_ns_anular}
+            "/api/ns/anular": p_ns_anular, "/api/ns/locacao": p_ns_locacao,
+            "/api/ns/locacao/vincular": p_ns_locacao_vincular}
 TELAS_NS = ("notas", "topografia", "cadastro_campo")
 
 
@@ -619,6 +677,13 @@ def p_ns_dia(b, c, usuario):
     equipe = b.get("equipe_id") or (usuario["equipe_id"] if usuario["restrito_a_equipe"] else None)
     return NS.enviar_dia(c, equipe, b.get("pdf_b64"), b.get("croqui_b64"), b["por"], b.get("planilha_b64"),
                          {k: b.get(f"{k}_nome") for k in ("pdf", "croqui", "planilha")}, b.get("clima"))
+
+
+def p_ns_executar_recebida(b, c, usuario):
+    origem = NS._ns(c,int(b["ns_id"]))
+    if not _ns_visivel(usuario,origem):
+        raise A.AcessoNegado("Seu perfil não abre esta nota de serviço.",403)
+    return NS.executar_recebida(c,origem['id'],b.get('equipe_id'),b.get('clima'),b['por'])
 
 
 def p_ns_numero(b, c, usuario):
@@ -644,7 +709,8 @@ def p_ns_dia_anular(b, c, usuario):
 
 
 ROTAS_NS_DIA = {"/api/ns/dia": ("ns_dia", p_ns_dia), "/api/ns/numero": ("campo", p_ns_numero), "/api/ns/dia/conferir": ("retificar_campo", p_ns_dia_conferir),
-                "/api/ns/dia/anular": ("ns_dia", p_ns_dia_anular)}
+                "/api/ns/dia/anular": ("ns_dia", p_ns_dia_anular),
+                "/api/ns/execucao": ("ns_dia",p_ns_dia), "/api/ns/registrar-execucao": ("ns_dia",p_ns_executar_recebida)}
 
 
 # ------------------------------------------------------------------ apropriação direta e base de custo (D-90 em diante)
@@ -674,6 +740,8 @@ def r_medicao_restricoes(q, c):
 ROTAS_APROPRIACAO = {
     "/api/apropriacao": ("apropriacao", lambda b, c: AP.apropriar(c, b, b["por"], C.documento_dir(c))),
     "/api/apropriacao/estornar": ("apropriacao", lambda b, c: AP.estornar(c, int(b["apropriacao_id"]), b.get("motivo"), b["por"])),
+    "/api/apropriacao/corrigir-data": ("apropriacao", lambda b, c: AP.corrigir_data(c, int(b["apropriacao_id"]), b.get("data"),
+                                                                                    b.get("motivo"), b["por"])),
     "/api/base-custo/item-novo": ("apropriacao", lambda b, c: AP.propor_item(c, b, b["por"])),
     "/api/base-custo/decidir": ("medicao", lambda b, c: AP.decidir_item(c, b, b["por"], C.documento_dir(c))),
     "/api/base-custo/codigo-oficial": ("medicao", lambda b, c: AP.registrar_codigo_oficial(c, b, b["por"], C.documento_dir(c))),
@@ -820,9 +888,9 @@ def p_usuarios(b, c, usuario):
     acao = b.get("acao")
     if acao == "criar":
         return {"id": A.criar_usuario(c, b.get("login"), b.get("nome"), b.get("perfil"), b.get("senha"), b.get("equipe_id") or None,
-                                      usuario["login"])}
+                                      usuario["login"], email=b.get("email"))}
     if acao == "alterar":
-        A.alterar_usuario(c, b.get("login"), usuario["login"], b.get("perfil"), b.get("ativo"), b.get("equipe_id"), b.get("nome"))
+        A.alterar_usuario(c, b.get("login"), usuario["login"], b.get("perfil"), b.get("ativo"), b.get("equipe_id"), b.get("nome"), b.get("email"))
         return {"ok": True}
     if acao == "senha":
         A.redefinir_senha(c, b.get("login"), b.get("senha"))
@@ -866,7 +934,7 @@ GET_PERM = {"/api/usuarios": (r_usuarios, "usuarios"),
             "/api/campo/alvos-do-dia": (lambda q, c: S.alvos_da_equipe_no_dia(c, q.get("equipe_id"), q.get("data")), "lancar_sem_ns"),
             "/api/ns/fora-de-ordem": (lambda q, c: S.fora_de_ordem(c), "notas_servico")}      # o legado: só a engenharia
 GET_USUARIO = {"/api/solicitacoes": lambda q, c, u: {"solicitacoes": SOL.listar(c, u), "catalogo": SOL.catalogo(c),
-                    "frentes": S._rows(c.execute("SELECT id,nome FROM equipes ORDER BY id"))},
+                    "frentes": [f for f in S._rows(c.execute("SELECT id,nome FROM frentes ORDER BY id")) if f["id"] in SOL.frentes_do_usuario(c,u)]},
                "/api/solicitacao/foto": lambda q, c, u: SOL.foto(c, int(q.get("id") or 0), u),
                "/api/auditoria": r_auditoria, "/api/diario": r_diario,
                "/api/drive": lambda q, c, u: DR.resumo(c, completo="documentos" in u["permissoes"]),      # recebem o usuário da sessão
@@ -929,9 +997,50 @@ PERMISSAO.update({rota: perm for rota, (perm, _) in ROTAS_NS_DIA.items()})
 AUTOR.update({rota: ("por",) for rota in ROTAS_NS_DIA})
 PERMISSAO.update({rota: perm for rota, (perm, _) in ROTAS_APROPRIACAO.items()})
 AUTOR.update({rota: ("por",) for rota in ROTAS_APROPRIACAO})
+GET["/api/equipes"] = r_equipes
+# o assistente (D-219): qualquer login conversa; cada consulta e cada rascunho conferem a permissão de quem está logado
+GET_USUARIO["/api/assistente"] = lambda q, c, u: IA.estado(u)
+ROTAS_ASSISTENTE = ("/api/assistente/mensagem", "/api/assistente/rascunho")       # não gravam: o rascunho é gravado pela rota de sempre
+POST.update({"/api/equipes/criar": p_equipe_criar, "/api/equipes/excluir": p_equipe_excluir,
+             "/api/equipes/retirar-integrante": p_equipe_retirar})
+for rota in ("/api/equipes/criar", "/api/equipes/excluir", "/api/equipes/retirar-integrante"):
+    PERMISSAO[rota] = "equipes"
+    AUTOR[rota] = ("por",)
+def r_fiscalizacao_resumo(q, c, usuario):
+    out = {"contador": F.contador(c, usuario)}
+    if q.get("contador") == "1":
+        return out
+    medicoes = F.medicoes(c)
+    painel = F.painel(c, int(q["medicao"]) if q.get("medicao") else None) if medicoes else None
+    emails = S._rows(c.execute("""SELECT situacao,criado_em FROM fiscalizacao_emails
+        WHERE medicao_id=? ORDER BY id DESC LIMIT 10""", (painel["medicao"]["id"],))) if (
+        painel and "fiscalizacao_enviar" in usuario["permissoes"]) else []
+    return dict(out, medicoes=medicoes, painel=painel, emails=emails)
+
+
+def r_fiscalizacao_linhas(q, c, usuario):
+    ls = F.linhas(c, int(q["medicao"]) if q.get("medicao") else None, q.get("situacao"))
+    return [l for l in ls if l["envio_id"]] if usuario["perfil"] == "FISCALIZACAO" else ls
+
+
+GET_USUARIO["/api/fiscalizacao/resumo"] = r_fiscalizacao_resumo
+GET_USUARIO["/api/fiscalizacao/linhas"] = r_fiscalizacao_linhas
+GET["/api/fiscalizacao/historico"] = lambda q,c: F.historico(c,int(q["medicao"]) if q.get("medicao") else None)
+GET["/api/fiscalizacao/ficha"] = lambda q,c: F.ficha(c,q.get("tipo"),q.get("id"))
+GET_PERM["/api/fiscalizacao/pronto"] = (lambda q,c: F.pronto_para_medir(c,int(q["medicao"]) if q.get("medicao") else None), "fiscalizacao_enviar")
+_FISCAL_POST = {
+    "enviar": ("fiscalizacao_enviar", lambda b,c: F.enviar(c,b.get("medicao_id"),b.get("ids"),b["por"],b.get("obs"))),
+    "reenviar": ("fiscalizacao_enviar", lambda b,c: F.reenviar(c,b.get("lancamento_id"),b["por"],b.get("obs"))),
+    "cancelar": ("fiscalizacao_enviar", lambda b,c: F.cancelar(c,b.get("lancamento_id"),b.get("motivo"),b["por"])),
+    "responder": ("fiscalizacao_responder", lambda b,c: F.responder(c,b.get("itens"),b["por"])),
+    "reabrir": ("fiscalizacao_responder", lambda b,c: F.reabrir(c,b.get("lancamento_id"),b.get("motivo"),b["por"]))}
+for acao, (perm, fn) in _FISCAL_POST.items():
+    rota = "/api/fiscalizacao/"+acao
+    POST[rota], PERMISSAO[rota], AUTOR[rota] = fn, perm, ("por",)
 assert set(PERMISSAO) == set(POST) | set(POST_USUARIO), "toda rota de gravação precisa de permissão definida"
 # tela que cada consulta serve (config/perfis.json, "telas"): o perfil precisa abrir uma delas; COMUNS valem para qualquer sessão
-COMUNS = {"/api/resumo", "/api/buscar", "/api/detalhe", "/api/previsto", "/api/mapa/estado", "/api/mapa/geral", "/api/caminho"}
+COMUNS = {"/api/resumo", "/api/buscar", "/api/detalhe", "/api/previsto", "/api/mapa/estado", "/api/mapa/geral", "/api/caminho",
+          "/api/assistente"}
 _CAMPO = ("campo", "diario", "interferencias")
 _ALMOX = ("almox", "equipes", "mapa")                   # Equipes e o Dados da obra (liberar e devolver) também montam o almoxarifado
 TELA_GET = {"/api/solicitacoes": ("solicitar", "compras"), "/api/solicitacao/foto": ("solicitar", "compras"),
@@ -953,8 +1062,12 @@ TELA_GET = {"/api/solicitacoes": ("solicitar", "compras"), "/api/solicitacao/fot
             "/api/base-custo/busca": TELAS_BASE_CUSTO, "/api/base-custo/itens": TELAS_BASE_CUSTO,
             "/api/apropriacoes": TELAS_APROPRIACAO, "/api/medicao/restricoes": ("medicao",), "/api/medicao/pacote": ("medicao",),
             **dict.fromkeys(("/api/lev/cronograma", "/api/lev/bm", "/api/lev/redes", "/api/lev/conexoes"), ("lev",))}
+TELA_GET["/api/equipes"] = ("equipes",)
+for rota in ("resumo", "linhas", "historico", "pronto", "ficha"):
+    TELA_GET["/api/fiscalizacao/"+rota] = ("fiscalizacao",)
 assert set(GET) | set(GET_PERM) | set(GET_USUARIO) == COMUNS | set(TELA_GET), "toda consulta precisa de tela definida (ou ser comum)"
-TELA_ARQUIVO = {"/api/relatorios/exportar": ("relatorios",), "/api/medicao/exportar": ("medicao",), "/api/medicao/pacote/baixar": ("medicao",),   # downloads (/arquivos/: LEV)
+TELA_ARQUIVO = {"/api/relatorios/mensal": ("relatorios",), "/api/medicao/exportar": ("medicao",), "/api/medicao/pacote/baixar": ("medicao",),   # downloads (/arquivos/: LEV)
+                "/api/fiscalizacao/arquivo": ("fiscalizacao",),
                 "/api/ns/arquivo": TELAS_NS, "/api/apropriacao/arquivo": TELAS_APROPRIACAO}
 LIMITE_CORPO = 32 * 1024 * 1024                  # PDF + croqui + planilha da NS em base64 cabem; acima: 413 sem ler o corpo
 PUBLICOS = {"/", "/index.html", "/app.js", "/app.css", "/mapa_iluminado.js", "/mapa_iluminado.css"}
@@ -1085,13 +1198,18 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/sessao":
             if sem:
                 return self._send(401, self._sem_usuarios())
-            return (self._send(200, {"usuario": usuario, "demonstracao": DEMONSTRACAO}) if usuario
+            return (self._send(200, {"usuario": usuario, "demonstracao": DEMONSTRACAO, "banco": BANCO_ID}) if usuario
                     else self._send(401, {"erro": "Entre com seu usuário."}))
         if usuario is None:                            # API, fotos e mapa só com sessão
             if u.path.startswith("/api/"):
                 return self._send(401, self._sem_usuarios() if sem else {"erro": "Sessão encerrada: entre de novo."})
             if u.path in ("/mapa", "/mapa/") or u.path.startswith(("/fotos/", "/mapa/", "/arquivos/")):
                 return self._send(401, "Entre no sistema para ver o mapa, as fotos e os arquivos.", "text/plain; charset=utf-8")
+        fiscal = usuario and usuario["perfil"] == "FISCALIZACAO"
+        if fiscal and u.path in ("/api/assistente", "/api/previsto"):
+            return self._send(403, {"erro": "Consulta fora do perfil Fiscalização."})
+        if fiscal and u.path == "/api/resumo":
+            return self._send(200, {"equipes": [], "clima": {}})
         telas = TELA_GET.get(u.path) or TELA_ARQUIVO.get(u.path) or (("lev",) if u.path.startswith("/arquivos/") else None)
         if telas:                                      # a consulta é de uma tela que o perfil precisa abrir
             try:
@@ -1099,6 +1217,8 @@ class Handler(BaseHTTPRequestHandler):
             except A.AcessoNegado as e:
                 return self._send(e.status, {"erro": str(e)})
         if u.path in GET:
+            if fiscal and u.path == "/api/detalhe":
+                return self._api(lambda q,c: F.ficha(c,q["tipo"],q["id"]),q)
             return self._api(GET[u.path], q)
         if u.path in GET_PERM:
             fn, perm = GET_PERM[u.path]
@@ -1133,20 +1253,22 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(422, {"erro": str(e)})
             except Exception as e:  # noqa: BLE001
                 return self._falha_download(e)
-        if u.path == "/api/relatorios/exportar":
+        if u.path == "/api/relatorios/mensal":           # o relatório mensal (RM) da medição em PDF (D-207)
             try:
                 with LOCK:
-                    ini, fim = _periodo(q)
-                    nome, dados = RL.planilha(CONN, ini, fim, q.get("frente") or None)
+                    gerar_rm = RMEN.gerar if q.get("formato") == "pdf" else RMEN.gerar_docx
+                    nome, dados, _ = gerar_rm(CONN, int(q["id"]), dir_fotos=DIR_FOTOS)
                     A.auditar(CONN, usuario, "GET", u.path, 200, q, nome)
             except R.RegraViolada as e:
                 return self._send(422, {"erro": str(e)})
             except Exception as e:  # noqa: BLE001
                 return self._falha_download(e)
-            return self._send(200, dados, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-                              {"Content-Disposition": f'attachment; filename="{nome}"'})
+            mime = "application/pdf" if nome.endswith(".pdf") else "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+            return self._send(200, dados, mime, {"Content-Disposition": f'attachment; filename="{nome}"'})
         if u.path == "/api/ns/arquivo":
             return self._ns_arquivo(q, usuario)
+        if u.path == "/api/fiscalizacao/arquivo":
+            return self._fiscalizacao_arquivo(q, usuario)
         if u.path == "/api/apropriacao/arquivo":
             return self._apropriacao_arquivo(q, usuario)
         if u.path in ("/mapa", "/mapa/"):
@@ -1164,6 +1286,12 @@ class Handler(BaseHTTPRequestHandler):
                               {"Content-Disposition": f"attachment; filename*=UTF-8''{quote(nome)}"})
         if u.path.startswith("/fotos/"):
             rel = u.path[len("/fotos/"):]
+            if fiscal:
+                with LOCK:
+                    valida = CONN.execute(f"""SELECT 1 FROM fotos WHERE arquivo=?
+                        AND alvo_tipo IN ('TRECHO','ATIVIDADE') AND {S.FOTO_VALIDA}""", (rel,)).fetchone()
+                if not valida:
+                    return self._send(403, {"erro": "Foto fora do escopo da fiscalização."})
             if not os.path.isfile(os.path.join(DIR_FOTOS, rel)):      # original só no Drive: mostra a miniatura
                 with LOCK:
                     rel = DR.miniatura_de(CONN, rel) or rel
@@ -1176,6 +1304,26 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(400, {"erro": f"Requisição inválida: {e}"})
         LOG.exception("falha em GET %s", self.path)
         return self._send(500, {"erro": f"Erro interno: {e}"})
+
+    def _fiscalizacao_arquivo(self, q, usuario):
+        try:
+            with LOCK:
+                doc,nome = F.documento(CONN,q)
+                pasta = os.path.realpath(C.documento_dir(CONN))
+                caminho = os.path.realpath(os.path.join(pasta,doc["arquivo"]))
+                if os.path.commonpath((pasta,caminho)) != pasta:
+                    raise A.AcessoNegado("Arquivo fora da pasta de evidências.")
+            if not os.path.isfile(caminho):
+                return self._send(404,{"erro":"Evidência indisponível no servidor. Peça à engenharia para repor o arquivo."})
+            with open(caminho,"rb") as arquivo:
+                dados = arquivo.read()
+            return self._send(200,dados,doc["mime"] or "application/octet-stream",
+                {"Content-Disposition":f"inline; filename*=UTF-8''{quote(nome)}", "Content-Security-Policy":"sandbox",
+                 "X-Content-Type-Options":"nosniff", "Cache-Control":"private, max-age=300"})
+        except A.AcessoNegado as e:
+            return self._send(e.status,{"erro":str(e)})
+        except (R.RegraViolada,ValueError,TypeError,KeyError) as e:
+            return self._send(422,{"erro":str(e)})
 
     def _ns_arquivo(self, q, usuario):
         """PDF, croqui ou planilha de uma NS registrada, para abrir no navegador (inline, sem executar nada)."""
@@ -1243,7 +1391,7 @@ class Handler(BaseHTTPRequestHandler):
         u = urlparse(self.path)
         rota = u.path
         if rota not in POST and rota not in POST_USUARIO and rota not in ("/api/login", "/api/logout", "/api/configurar-acesso",
-                                                                          "/api/entrar-local", *ROTAS_DRIVE_ESPECIAIS):
+                                                                          "/api/entrar-local", *ROTAS_DRIVE_ESPECIAIS, *ROTAS_ASSISTENTE):
             return self._send(404, {"erro": "rota inexistente"})
         if self.headers.get("X-MC") != "1":            # só a própria aplicação grava (proteção contra CSRF)
             return self._send(403, {"erro": "Requisição recusada: origem não reconhecida."})
@@ -1275,13 +1423,46 @@ class Handler(BaseHTTPRequestHandler):
                                             "suspensas. Tente de novo quando terminar."})
         if rota in ROTAS_DRIVE_ESPECIAIS:
             return self._drive_post(rota)
+        if rota in ROTAS_ASSISTENTE:
+            return self._assistente_post(rota, body)
         self._gravar(rota, body)
+
+    def _assistente_post(self, rota, body):
+        """A conversa com o assistente (D-219). Não grava nada na obra: devolve a fala, os botões e o rascunho conferido;
+        quem grava é a rota de sempre, depois do toque da pessoa. A chamada ao modelo fica fora da trava do banco."""
+        with LOCK:
+            usuario = self._usuario()
+        if not usuario:
+            return self._send(401, {"erro": "Sessão encerrada: entre de novo."})
+        if usuario["perfil"] == "FISCALIZACAO":
+            return self._send(403, {"erro": "Assistente fora do perfil Fiscalização."})
+        try:
+            if rota == "/api/assistente/rascunho":       # botão ou campo do rascunho: o próprio sistema aplica, sem o modelo
+                with LOCK:
+                    return self._send(200, IA.aplicar(CONN, usuario, body))
+            r = IA.conversar(CONN, LOCK, usuario, body)
+        except R.RegraViolada as e:
+            return self._send(422, {"erro": str(e)})
+        except Exception as e:  # noqa: BLE001 — a conversa nunca derruba o servidor; o formulário manual continua
+            LOG.exception("falha em POST %s", rota)
+            return self._send(500, {"erro": f"Erro interno: {e}"})
+        uso = r.get("uso") or {}
+        motivo = uso.pop("motivo", "")                   # o que o serviço respondeu numa falha: histórico e log, nunca a tela
+        if motivo:
+            LOG.warning("assistente indisponível: %s", motivo)
+        with LOCK:                                       # o que fica no histórico: o pedido, o que foi consultado e o consumo
+            A.auditar(CONN, usuario, "POST", rota, 200, {"texto": str(body.get("texto") or "")[:300]},
+                      f"{r['situacao']}: {uso.get('chamadas', 0)} chamada(s), {uso.get('tokens', 0)} tokens; "
+                      + (", ".join(uso.get("ferramentas") or []) or "sem consulta") + (f" · {motivo}" if motivo else ""))
+        return self._send(200, r)
 
     def _drive_post(self, rota):
         with LOCK:
             usuario = self._usuario()
         if not usuario:
             return self._send(401, {"erro": "Sessão encerrada: entre de novo."})
+        if usuario["perfil"] == "FISCALIZACAO":
+            return self._send(403, {"erro": "Drive fora do perfil Fiscalização."})
         if rota == "/api/drive/conectar":
             esquema = "https" if NUVEM or self._https() else "http"
             retorno = f"{esquema}://{self.headers.get('Host', '')}{DR.RETORNO}"
@@ -1353,7 +1534,7 @@ class Handler(BaseHTTPRequestHandler):
             A.auditar(CONN, usuario, "POST", "/api/login", 200, body)
             self._login = usuario["login"]
         cookie = f"{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict" + ("; Secure" if COOKIE_SEGURO or self._https() else "")
-        return self._send(200, {"usuario": usuario, "demonstracao": DEMONSTRACAO}, extra={"Set-Cookie": cookie})
+        return self._send(200, {"usuario": usuario, "demonstracao": DEMONSTRACAO, "banco": BANCO_ID}, extra={"Set-Cookie": cookie})
 
     def _entrar_local(self):
         """Entrada sem senha só no próprio computador do sistema (pelo link, sempre login e senha)."""
@@ -1366,7 +1547,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(409, {"erro": str(e), "configurar": True})
             A.auditar(CONN, usuario, "POST", "/api/entrar-local", 200, None, "entrada sem senha no computador do sistema")
             self._login = usuario["login"]
-        return self._send(200, {"usuario": usuario, "demonstracao": DEMONSTRACAO},
+        return self._send(200, {"usuario": usuario, "demonstracao": DEMONSTRACAO, "banco": BANCO_ID},
                           extra={"Set-Cookie": f"{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict"})
 
     def _configurar_acesso(self, body):
@@ -1407,6 +1588,8 @@ class Handler(BaseHTTPRequestHandler):
                     if not str(body.get("motivo_sem_ns") or "").strip():
                         raise R.RegraViolada("Lançamento sem nota de serviço: informe o motivo (fica guardado junto do apontamento).")
                 if usuario["restrito_a_equipe"]:
+                    if rota == "/api/ocorrencia" and body.get("todas_equipes"):
+                        raise A.AcessoNegado("Seu usuário registra chuva só para a sua equipe.", 403)
                     if body.get("equipe_id") not in (None, "", usuario["equipe_id"]):
                         raise A.AcessoNegado(f"Seu usuário lança só para a equipe {usuario['equipe_id']}.", 403)
                     body["equipe_id"] = usuario["equipe_id"]      # sem equipe no pedido: vale a do usuário, nunca nenhuma
@@ -1421,6 +1604,8 @@ class Handler(BaseHTTPRequestHandler):
                         resposta = POST_USUARIO[rota](body, CONN, usuario) if rota in POST_USUARIO else POST[rota](body, CONN)
                         A.guardar_resposta(CONN, usuario, idem, rota, original, resposta)
                         A.auditar(CONN, usuario, "POST", rota, 200, original, json.dumps(resposta, default=str)[:500], idem)
+                if rota.startswith("/api/fiscalizacao/"):
+                    FE.despachar(DB_PATH)  # fora da transação: o worker usa conexão própria e só vê lotes confirmados
                 return self._send(200, resposta)
             except A.AcessoNegado as e:
                 status, msg = e.status, str(e)
@@ -1483,9 +1668,20 @@ def _anunciar_link(url):
     print("=" * 72 + "\n", flush=True)
 
 
+def identidade_banco(conn, demonstracao):
+    """Muda quando o servidor passa a abrir outro banco (demonstração → oficial, ou banco recriado): a tela compara com
+    a que guardou e apaga o que o navegador tinha do banco anterior (rascunhos do assistente, páginas das listas)."""
+    try:
+        primeira = conn.execute("SELECT MIN(iniciada_em) FROM importacoes WHERE status='CONCLUIDA'").fetchone()[0]
+    except Exception:
+        primeira = None
+    base = f"{'demonstracao' if demonstracao else 'oficial'}|{primeira or ''}"
+    return hashlib.sha256(base.encode()).hexdigest()[:16]
+
+
 def abrir(db, demonstracao=False, nuvem=False):
     """Abre o banco e define o modo do servidor. Usado pelo main e pelo adaptador WSGI da nuvem (nuvem.py)."""
-    global CONN, DB_PATH, DIR_FOTOS, DEMONSTRACAO, NUVEM, COOKIE_SEGURO
+    global CONN, DB_PATH, DIR_FOTOS, DEMONSTRACAO, NUVEM, COOKIE_SEGURO, BANCO_ID
     if not os.path.exists(db):
         raise SystemExit(f"Banco {db} não existe — rode antes: python importar.py --aplicar")
     try:
@@ -1493,6 +1689,7 @@ def abrir(db, demonstracao=False, nuvem=False):
     except S.EsquemaAntigo as e:
         raise SystemExit(str(e))
     CONN, DB_PATH, DEMONSTRACAO, NUVEM = conn, db, demonstracao, nuvem
+    BANCO_ID = identidade_banco(conn, demonstracao)
     COOKIE_SEGURO = nuvem                  # na nuvem a hospedagem só entrega por https
     DIR_FOTOS = os.path.join(os.path.dirname(os.path.abspath(db)), "fotos")
     configurar_log(os.path.dirname(os.path.abspath(db)))

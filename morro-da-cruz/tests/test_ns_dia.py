@@ -251,11 +251,10 @@ class TestRecusas(BaseDia):
         except ImportError:
             pass
         self.recusa(self.enviar("eng1", pdf_dia(g), croqui=None), 422, "croqui")
-        self.recusa(self.enviar("eng1", pdf_dia(g), clima=None), 422, "clima")
         self.assertEqual(self.n("notas_servico") + self.n("intervalos_execucao") + self.n("documentos"), 0)   # nada gravado
         S.registrar_clima(self.c, ONTEM.isoformat(), "Zona03", "MANHA", "SOL")
         S.registrar_clima(self.c, ONTEM.isoformat(), "Zona03", "TARDE", "SOL")
-        self.ok(self.enviar("eng1", pdf_dia(g), clima=None))                                       # o clima do dia já estava
+        self.ok(self.enviar("eng1", pdf_dia(g), clima=None))                                       # dados antigos continuam compatíveis
 
     def test_mesma_ns_duas_vezes_e_versao_assinada(self):
         g = [grupo(["NÓ9.1", "CH_VRP-15"], [295.98])]
@@ -292,7 +291,7 @@ class TestPermissoes(BaseDia):
             self.assertEqual([n["id"] for n in self.ok(self.cli(login).get("/api/ns/dia?equipe=Zona03"))], [r["id"]], login)
             self.assertEqual(self.abrir(login, f"/api/ns/arquivo?id={r['id']}&qual=pdf")[0], 200, login)
         self.assertEqual(self.cli("rh1").get("/api/ns?tipo=TOPOGRAFIA")[0], 403)                 # o RH: as notas da obra
-        self.recusa(self.cli("eng1").post("/api/ns/anular", {"ns_id": r["id"], "motivo": "x"}), 403, "Notas de serviço › NS do dia")
+        self.recusa(self.cli("eng1").post("/api/ns/anular", {"ns_id": r["id"], "motivo": "x"}), 403, "Notas de serviço › Nota de serviço")
         self.assertEqual(self.ok(self.enviar("adm", pdf_dia(g, numero="017"), equipe="Zona04"))["equipe_id"], "Zona04")
 
     def test_anular_so_a_engenharia_antes_e_depois_da_verificacao(self):

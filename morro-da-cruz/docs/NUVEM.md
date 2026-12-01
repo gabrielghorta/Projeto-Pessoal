@@ -49,6 +49,11 @@ Os limites acima foram conferidos nas páginas públicas em 18/10/2026: [PythonA
 - Uma vez por mês, abra **Web** e clique em **Run until 1 month from today**. O PythonAnywhere manda e-mail antes de desligar.
 - Para receber uma versão nova do sistema, cole de novo o comando do passo 3. Os dados não são apagados: ficam em `morro-da-cruz/dados_demo`, fora do Git.
 
+**Assistente (IA), opcional e gratuito:** para ligar a tela “O que você quer fazer?”, grave a chave gratuita da Groq no
+servidor e teste com `python3 assistente.py testar`. O passo a passo, os limites do plano gratuito e o que fazer se a
+conta gratuita do PythonAnywhere não alcançar `api.groq.com` estão em `docs/ASSISTENTE_IA.md`. Sem a chave, o site
+funciona igual e a tela do assistente só avisa.
+
 ## 2. Render (pago, sem manutenção)
 
 1. Crie a conta em https://render.com, entrando com o GitHub. Cadastre o cartão em **Billing**.
@@ -65,10 +70,31 @@ Os limites acima foram conferidos nas páginas públicas em 18/10/2026: [PythonA
 ## 3. Como funciona e o que continua valendo
 
 **Banco:**
-- Enquanto você não aprovar os controles CTRL-01 (D-01), o site roda no **banco de demonstração**, com a faixa amarela DEMONSTRAÇÃO, o mesmo do programa do Windows.
+- Enquanto não existir o banco oficial (`dados/morro_da_cruz.db`), o site roda no **banco de demonstração**, com a faixa amarela DEMONSTRAÇÃO, o mesmo do programa do Windows.
 - Os dados da obra são os reais, das planilhas do repositório. Os lançamentos ficam nesse banco de teste e **não passam sozinhos para o banco oficial**.
-- A importação oficial na nuvem depende da D-01 e é feita por você, com o site parado.
-- A medição continua de TESTE (D-56).
+- Com o CTRL-02 aprovado (D-231, 18/11/2026), a importação oficial é feita por você, com o site parado. O passo a passo está logo abaixo.
+- A medição continua de TESTE (D-56) até as regras da §41 de `DECISOES_PENDENTES.md` entrarem.
+
+**Trocar para o banco oficial no PythonAnywhere (uma vez só):**
+1. Abra **Web** e clique em **Disable**. O site fica parado.
+2. Abra **Consoles** → **Bash** e cole, uma linha de cada vez:
+   ```
+   cd ~/Projeto-Pessoal && git pull --ff-only && cd morro-da-cruz
+   python3.13 importar.py
+   ```
+   O segundo comando só simula. Confira se ele termina com "situação APROVADO", todas as conferências `[OK ]` e nenhum bloqueio.
+3. Aplique a importação e crie o administrador do banco oficial:
+   ```
+   python3.13 importar.py --aplicar
+   python3.13 nuvem.py preparar
+   ```
+   O `preparar` pede o seu login e a sua senha de administrador (10 caracteres ou mais). O banco oficial começa vazio de lançamentos e de usuários.
+4. Volte a **Web**, clique em **Enable** e depois no botão verde **Reload**.
+5. Entre no link com o administrador novo. A faixa DEMONSTRAÇÃO não aparece mais. Cadastre os usuários e as equipes, com integrantes e máquinas, em Administrativo.
+
+**O que acontece com o banco de teste:**
+- Ele continua no disco, em `dados_demo/`, mas o site não abre mais esse banco.
+- O que o navegador de cada pessoa guardou do banco de teste (rascunhos do assistente e páginas das listas) é apagado sozinho na primeira entrada no banco oficial. O tema e as camadas do mapa ficam.
 
 **Segurança:**
 - Cada pessoa entra com o próprio usuário e senha, sobre https.
@@ -87,7 +113,7 @@ Os limites acima foram conferidos nas páginas públicas em 18/10/2026: [PythonA
   - o disco tem cópia diária automática da própria hospedagem;
   - além disso, pelo **Shell** do serviço: `python backup.py criar --db /var/data/dados_demo/obra.db --destino /var/data/backups`.
 - **PythonAnywhere:**
-  - no console Bash: `cd ~/Projeto-Pessoal/morro-da-cruz && python3.13 backup.py criar --db dados_demo/obra.db --destino dados_demo/backups`;
+  - no console Bash: `cd ~/Projeto-Pessoal/morro-da-cruz && python3.13 backup.py criar --db dados/morro_da_cruz.db --destino dados/backups` (antes da troca, o banco era `dados_demo/obra.db`);
   - baixe a pasta do backup em **Files** uma vez por semana;
   - cada backup ocupa espaço dos 512 MB.
 

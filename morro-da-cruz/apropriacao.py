@@ -1,13 +1,14 @@
 """Apropriação direta (lançamento sem nota de serviço) e a base de custo (módulos B e E).
 
-* Situação do item, só duas: APROVADO (código da base Caesb, SINAPI ou SICRO, que vieram no orçamento da licitação, ou
-  código provisório com o código oficial já registrado) ou A_APROVAR (código provisório com "X" sem o oficial, ou item
-  novo fora do BM). Vale para toda a medição: servicos._lancar segura o item a aprovar (restrição ITEM_A_APROVAR).
+* Situação do item, só duas: APROVADO (código da base Caesb, SINAPI ou SICRO, que vieram no orçamento da licitação,
+  inclusive os com X, D-205; ou código provisório com o código oficial já registrado) ou A_APROVAR (código vazio ou fora do
+  formato da Caesb sem o oficial, ou item novo fora do BM). Vale para toda a medição: servicos._lancar segura o item a aprovar (restrição ITEM_A_APROVAR).
 * Busca por qualquer identificador (item, código, descrição, resumida, grupo, material, diâmetro…), sem acento e em
   qualquer ordem, com os sinônimos do orçamento (TÊ/TE, PEAD, FOFO, PVC, Ø/DE/DN/MM).
-* Apropriação: Engenharia e Administração; data já ocorrida; pelo menos uma evidência; correção só por estorno com
+* Apropriação: Engenharia e Administração; data já ocorrida; medidas por unidade; justificativa e anexos opcionais; estorno com
   motivo (o original fica). A apropriação em item aprovado, de serviço e dentro da quantidade do BM vira proposta na
   gaveta 5 da medição de TESTE aberta (a do mês da data ou a próxima), com a chave da parcela: não duplica.
+* corrigir_data(): a data errada se corrige sem estorno, com motivo, e a de antes fica guardada (D-204).
 * restricoes(): o que foi executado ou registrado e está parado, com o valor, há quantos dias e a ação que libera.
   Quando a restrição cai, sincronizar() propõe sozinho na medição de teste aberta.
 A planilha do BM não muda: o código oficial fica em codigos_oficiais e o item novo em itens_novos_base.
@@ -20,6 +21,7 @@ import unicodedata
 from collections import OrderedDict
 from datetime import date
 
+import memoria_calculo as MC
 import compras as C
 import regras as R
 import relogio as RL
@@ -29,7 +31,7 @@ from servicos import RegraViolada, _agora, _one, _rows, transacao
 GRUPOS = OrderedDict([("CANTEIRO", "Canteiro"), ("REDES", "Redes"), ("CAIXAS", "Caixas"), ("INTERLIGAÇÃO", "Interligação"),
                       ("LIGAÇÕES", "Ligações"), ("HIDROMECÂNICO", "Hidromecânico"), ("ADMINISTRAÇÃO LOCAL", "Administração local")])
 TIPOS = ("MATERIAL", "SERVIÇO")
-EXECUTORES = OrderedDict([("EQUIPE_OBRA", "equipe da obra"), ("OUTRA_OBRA", "equipe de outra obra da Ankara"),
+EXECUTORES = OrderedDict([("NAO_INFORMADO", "Não informado (opcional)"),("EQUIPE_OBRA", "equipe da obra"), ("OUTRA_OBRA", "equipe de outra obra da Ankara"),
                           ("TERCEIRO", "terceiro")])
 LOCAIS = OrderedDict([("CANTEIRO", "canteiro"), ("ZONA", "zona"), ("TRECHO", "trecho"), ("ATIVIDADE", "nó ou caixa")])
 FONTES_PRECO = OrderedDict([("COTACAO", "cotação"), ("NF", "nota fiscal"), ("SINAPI", "SINAPI"), ("SICRO", "SICRO")])
@@ -58,7 +60,8 @@ CADASTRO_PARADO = {"4_GDOC_ANALISE": "CADASTRO_GDOC", "3_RECEBIDO": "CADASTRO_PR
 
 
 # ------------------------------------------------------------------ texto da busca
-SINONIMOS = (("POLIETILENO DE ALTA DENSIDADE", "PEAD"), ("FERRO FUNDIDO", "FOFO"), ("POLICLORETO DE VINILA", "PVC"))
+SINONIMOS = (("POLIETILENO DE ALTA DENSIDADE", "PEAD"), ("FERRO FUNDIDO", "FOFO"), ("POLICLORETO DE VINILA", "PVC"),
+             ("CONTAINER", "CONTEINER"))          # o orçamento escreve dos dois jeitos (locação × instalação)
 PARADAS = {"DE", "DA", "DO", "DAS", "DOS", "E", "EM", "COM", "PARA", "P", "A", "O", "AS", "OS", "NA", "NO", "DN", "D"}
 _TOKEN = re.compile(r"[A-Z0-9]+(?:[._,/-][A-Z0-9]+)*")
 
@@ -342,12 +345,13 @@ def _local(conn, d):
 
 def _executor(conn, d):
     tipo = (d.get("executor_tipo") or "").strip().upper()
+    if not tipo or tipo == "NAO_INFORMADO":
+        return "NAO_INFORMADO", None, None, None
     if tipo not in EXECUTORES:
         raise RegraViolada("Diga quem executou: equipe da obra, equipe de outra obra da Ankara ou terceiro.")
     if tipo == "EQUIPE_OBRA":
         eq = str(d.get("equipe_id") or "").strip()
-        if not _one(conn, "SELECT 1 FROM equipes WHERE id=?", eq):
-            raise RegraViolada("Escolha a equipe da obra.")
+        S.exigir_equipe(conn, eq)
         return tipo, eq, None, None
     nome = str(d.get("executor_nome") or "").strip()
     if tipo == "OUTRA_OBRA":
@@ -362,8 +366,6 @@ def _executor(conn, d):
 
 def _evidencias(conn, lista, por, dir_docs):
     lista = [e for e in (lista or []) if isinstance(e, dict) and e.get("conteudo_b64")]
-    if not lista:
-        raise RegraViolada("Envie pelo menos uma evidência: foto, croqui ou documento (PDF, JPG ou PNG).")
     if len(lista) > LIMITE_EVIDENCIAS:
         raise RegraViolada(f"No máximo {LIMITE_EVIDENCIAS} evidências por apropriação.")
     return list(dict.fromkeys(C.guardar_documento(conn, "OUTRO", e["conteudo_b64"], e.get("nome"), por, dir_docs) for e in lista))
@@ -378,11 +380,14 @@ def apropriar(conn, d, por, dir_docs):
     if it["situacao"] == "REPROVADO":
         raise RegraViolada(f"O item {it['item']} foi reprovado pela Caesb ({it['novo']['motivo']}): escolha outro item.")
     data = _data(d.get("data"), "Apropriação")
-    qtd = _num(d.get("quantidade"), "Quantidade")
+    calculo = MC.calcular(it["unidade"], d.get("parcelas"), d.get("quantidade"))
+    qtd = calculo["quantidade"] if calculo else _num(d.get("quantidade"), "Quantidade")
     local = _local(conn, d)
     exe = _executor(conn, d)
-    textos = [_texto(d, "o_que_foi_feito", "o que foi feito"), _texto(d, "memoria_calculo", "a memória de cálculo da quantidade"),
-              _texto(d, "justificativa", "a justificativa técnica")]
+    descricao = str(d.get("o_que_foi_feito") or "").strip() or it["descricao"]
+    complemento = str(d.get("memoria_calculo") or "").strip()
+    memoria = "\n".join(x for x in ((calculo or {}).get("memoria"), complemento) if x)
+    textos = [descricao, memoria, str(d.get("justificativa") or "").strip()]
     with transacao(conn):
         docs = _evidencias(conn, d.get("evidencias"), por, dir_docs)
         aid = conn.execute(
@@ -391,6 +396,8 @@ def apropriar(conn, d, por, dir_docs):
                  registrado_por,registrado_em) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             (data, it["id"] if it["tipo_ref"] == "BM" else None, it["id"] if it["tipo_ref"] == "NOVO" else None, it["item"],
              round(qtd, 4), it["unidade"], *local, *exe, *textos, por, _agora())).lastrowid
+        if calculo:
+            conn.execute("UPDATE apropriacoes SET calculo_json=? WHERE id=?", (json.dumps(calculo, ensure_ascii=False), aid))
         conn.executemany("INSERT INTO apropriacao_documentos(apropriacao_id, documento_id) VALUES (?,?)",
                          [(aid, doc) for doc in docs])
         _propor(conn, _ap(conn, aid), it)
@@ -476,7 +483,45 @@ def estornar(conn, aid, motivo, por):
     return resumo(conn, ap["id"])
 
 
+def _br(iso):
+    return f"{iso[8:10]}/{iso[5:7]}/{iso[:4]}" if iso and len(iso) >= 10 else str(iso)
+
+
+def corrigir_data(conn, aid, data, motivo, por):
+    """Corrige a data da apropriação (o dia em que o serviço foi feito) sem estornar: item, quantidade e evidências
+    ficam; a data de antes fica em apropriacao_correcoes, com o motivo, quem corrigiu e quando (D-204). Parada, ela vai
+    sozinha para a medição de teste aberta da data nova. Já proposta numa medição, só se a data nova ainda for dessa
+    medição: fechada nunca muda (D-16), e trocar de medição é estorno e lançamento novo."""
+    ap = _ap(conn, aid)
+    if ap["estornado_em"]:
+        raise RegraViolada(f"A apropriação nº {ap['id']} foi estornada: não há data a corrigir.")
+    nova = _data(data, "Data corrigida")
+    if nova == ap["data"]:
+        raise RegraViolada(f"A apropriação nº {ap['id']} já está com a data {_br(nova)}.")
+    motivo = re.sub(r"\s+", " ", str(motivo or "")).strip()
+    if not motivo:
+        raise RegraViolada("Informe o motivo da correção da data.")
+    for l in _lancamentos(conn, ap["id"]):
+        if l["status"] != "PROPOSTO":
+            continue
+        if l["medicao_status"] != "ABERTA":
+            raise RegraViolada(f"A apropriação nº {ap['id']} já está na {l['numero']}ª medição, que está fechada: a data "
+                               "não muda (D-16).")
+        alvo = _medicao_aberta(conn, nova)
+        if not alvo or alvo["id"] != l["medicao_id"]:
+            raise RegraViolada(f"A apropriação nº {ap['id']} já está na {l['numero']}ª medição, e a data {_br(nova)} é de "
+                               "outra medição: estorne e lance de novo com a data certa.")
+    with transacao(conn):
+        conn.execute("""INSERT INTO apropriacao_correcoes(apropriacao_id,campo,antes,depois,motivo,por,em)
+                        VALUES (?,?,?,?,?,?,?)""", (ap["id"], "data", ap["data"], nova, motivo, por, _agora()))
+        conn.execute("UPDATE apropriacoes SET data=? WHERE id=?", (nova, ap["id"]))
+        _propor(conn, dict(ap, data=nova))
+    return resumo(conn, ap["id"])
+
+
 def _rotulo_executor(conn, ap):
+    if ap["executor_tipo"] == "NAO_INFORMADO":
+        return "Executor não informado"
     if ap["executor_tipo"] == "EQUIPE_OBRA":
         eq = _one(conn, "SELECT nome FROM equipes WHERE id=?", ap["equipe_id"])
         return (eq or {}).get("nome") or ap["equipe_id"]
@@ -497,11 +542,14 @@ def resumo(conn, aid, cat=None):
                                               "preco_estimado", "classificacao", "grupo", "tipo", "situacao", "rotulo",
                                               "origem", "origem_rotulo", "codigo_oficial")}
     ap["executor"] = _rotulo_executor(conn, ap)
+    ap["calculo"] = json.loads(ap.pop("calculo_json", None) or "null")
     ap["documentos"] = _rows(conn.execute("""SELECT d.id, d.nome_original, d.mime, d.bytes FROM apropriacao_documentos x
                                              JOIN documentos d ON d.id=x.documento_id WHERE x.apropriacao_id=? ORDER BY d.id""",
                                           (ap["id"],)))
     ap["lancamentos"] = [{k: l[k] for k in ("id", "medicao_id", "numero", "medicao_status", "servico", "quantidade", "status",
                                             "motivo")} for l in lanc]
+    ap["correcoes"] = _rows(conn.execute("SELECT campo, antes, depois, motivo, por, em FROM apropriacao_correcoes "
+                                         "WHERE apropriacao_id=? ORDER BY id", (ap["id"],)))
     ap["proposto"] = proposto
     ap["parado"] = 0.0 if ap["estornado_em"] else round(ap["quantidade"] - proposto, 4)
     ap["valor"] = float(R.produto_excel(ap["quantidade"], it.get("preco") or 0))
@@ -610,7 +658,8 @@ def _documento_pdf(conn, b64, nome, por, dir_docs):
 def _codigo_valido(codigo):
     c = str(codigo or "").strip().upper()
     if not c or R.origem_codigo(c) == "PROVISORIO":
-        raise RegraViolada("Informe o código oficial da Caesb (só números, ou o código SINAPI/SICRO), sem 'X'.")
+        raise RegraViolada("Informe o código oficial da Caesb, como está na base de custos (por exemplo 0173003001001, "
+                           "8008508024X238 ou 8000508010SI98459).")
     return c
 
 

@@ -28,6 +28,10 @@ responsável gosta de receber o trabalho. A lista completa e oficial das decisõ
 | #21 | 30/10 | claude/cronograma-rev01 | REV01 do cronograma (só o cenário B): a obra sai do reservatório da Zona 11; grafo da água, carga, aba CARGA, marcos no Project, Gantt e animação novos. Empilhado sobre o #20 | **aberto** |
 | — | 30/10 | claude/pensive-lamport-szymez | Revisão do código inteiro e dos PRs #18 a #20: 69 correções (segurança do servidor, medição, compras e estoque, NS, campo, importação, telas, cronograma) e as regras D-188 a D-195 (`docs/CORRECOES_REVISAO_30-10-2026.md`); e a REV02 do cronograma (a REV01 com a análise crítica, fim em 10/01/2029). Empilhado sobre o #21 | **aberto** (#22) |
 
+Em 14/11/2026: o assistente (IA conversacional, D-219 a D-224), no ramo `claude/upbeat-noether-izqtnc`, sobre o
+PR #36 já mesclado (`docs/ASSISTENTE_IA.md`). O piloto anterior de IA feito fora deste repositório não foi enviado ao
+GitHub; nada dele foi reaproveitado.
+
 Os PRs empilhados devem ser mesclados na ordem (#18, #19, #20, #21, depois o da revisão). Fora do Git: em 29/10/2026, o
 cronograma físico executivo base (dois cenários) e a animação; em 30/10/2026, a REV01 (`cronograma-executivo.md`).
 
@@ -42,12 +46,12 @@ exceção com motivo, croqui guardado · D-90/91/95 apropriação, base de custo
 fluxo integrado · D-121 a D-124 execução reorganizada · D-131 a D-134 clima, NS só pela engenharia, RH · D-135
 recebimento num toque · D-136 cores claras · D-137 a D-151 medição e relatório no modelo da Ankara.
 
-**Abertas ou bloqueadas (o sistema trava e explica):** D-01 aprovação dos controles (importação real) · D-10/D-11
-matriz de perfis e usuários reais · D-16 retificação/estorno depois do OK · D-30 medir por intervalo · D-31 soldas ·
-D-50 14 serviços sem item · D-51 rateio da escavação · D-52 MND · D-53/D-54 regimes de material · D-55 parcela
-elegível do reajuste · **D-56 medição oficial** · D-57 teto por subgrupo · D-58 critério do cadastro · D-59 conferência
-da medição · D-61 sem internet (não iniciado) · D-70 numeração da NS · D-85 nós na NS do dia · D-92 quantidade do item
-novo · e as provisórias de campo e almoxarifado (D-12 a D-18, D-21, D-22, D-40 a D-44) e da medição (D-152 a D-157).
+**Decididas em 18/11/2026 (§41, D-231 a D-250):** D-01, D-10/D-11, D-16, D-30, D-50 a D-55, D-57 a D-59 e D-152 a
+D-157. Parte já vale no sistema, e o resto está marcado "a implementar" na §41.
+
+**Abertas ou bloqueadas (o sistema trava e explica):** **D-56 medição oficial** (depende das regras a implementar
+da §41 e do ofício à Caesb da D-248) · D-61 sem internet (não iniciado) · D-70 numeração da NS · D-85 nós na NS do dia · D-92 quantidade do item
+novo · e as provisórias de campo e almoxarifado (D-12 a D-15, D-17, D-18, D-21, D-22, D-40 a D-44).
 
 **Decididas de 26 a 29/10/2026 (D-150 a D-187):**
 
@@ -63,6 +67,9 @@ novo · e as provisórias de campo e almoxarifado (D-12 a D-18, D-21, D-22, D-40
 | D-196 a D-200 | (03/11/2026) Requisição sem aprovação (aberta → aguardando a entrega → recebida, ou cancelada com motivo) · inventário ajusta na hora, outro dá ciência · o almoxarife também identifica a linha da nota · menu novo: 4 abas, 11 subabas com páginas · no mapa, uma etiqueta por equipe e o contorno dos trechos do dia |
 | D-201 | (03/11/2026) Mapa conferido com a 06.1, a 06.2 e o BM: o vetor da PB25 corrigido na tela (as cópias de 3 trechos saíram); coordenadas reais na ficha do trecho e do nó; pendentes os 78,25 m de DE 160 do quadro e o DE 125 no item 5.8.37 |
 | D-202 | (03/11/2026) VCA e MND são trechos físicos separados, mesmo sem nó entre eles (as 4 travessias da 06.1, 291,26 m); a NS que atravessa vira um segmento por trecho. O projeto só marca essas 4: os outros 6.687,69 m de MND do BM não têm lugar no desenho (pendente) |
+| D-203 | (04/11/2026) Identificação do BM revisada: 23 itens (o 5.14.3 é o portão, não "TUBO"; o 5.7.7 é o hidrante; o 5.18.1 é o kit cavalete); controles CTRL-02; a demonstração se reimporta ao recarregar quando uma planilha muda |
+| D-204, D-205 | (04/11/2026) "Corrigir data" na apropriação direta (a de antes fica guardada; esquema v23) e o orçamento parcial em cada resultado da busca · os 14 códigos com X são da base Caesb 01/2025 (juntada 1426): aprovados |
+| D-206 | (04/11/2026) As fotos da apropriação direta entram na galeria da folha da nª MC (o PDF não) |
 
 **Revisão do código (30/10/2026, D-188 a D-195):** apropriação no item da ADM recusada · OK interno não antes do
 serviço · nota repetida pelo fornecedor, número e série · estorno só pelo caminho de cada movimento (transferência,
@@ -77,9 +84,9 @@ aviso · ADM congelada no fechamento · equipe do usuário preso à equipe sempr
    (% por trecho, linha de status, "REV nn - nª MEDIÇÃO").
    REV02 (30/10): validar os tetos por diâmetro e os dias de chuva com o engenheiro sênior e decidir as equipes de
    ligação (as ligações pelas equipes de rede, a 20/dia, levam a obra a 10/01/2029).
-3. Relatório mensal em Word (fase 2), com a tela "Dados do contrato", a presença diária e as imagens fixas.
+3. Relatório mensal: o PDF já sai no site (D-207, 04/11/2026). Falta a tela "Dados do contrato" (D-145) para os campos que hoje saem PENDENTE (CNO, vigência, responsáveis, layout e instalações do canteiro) e o registro da vistoria ambiental (IDA/SAOB).
 4. Documento da juntada (ordem das peças, folha de rosto, ofício): pedir de novo ao responsável.
-5. Decisões que liberam a medição oficial (D-30, D-31, D-50 a D-57) e a importação real (D-01).
+5. Implementar as regras da medição decididas em 18/11/2026 (§41: D-235 a D-237, D-239, D-240, D-242, D-244, D-245; D-234, D-238 e D-249 já valem) e redigir o ofício à Caesb (teto por subgrupo, D-248; itens extracontratuais e excedentes de quantidade, D-249). A importação real (D-01) foi aprovada (D-231).
 6. Primeiras NS reais (formato da NS do dia, nós na NS do dia) para ajustar tolerâncias e leitura.
 7. Fluxo de informação (combinado em 03/11/2026, 2º PR): "O que espera por mim" no Início com contadores na aba, na
    subaba e na página; "preciso até" na requisição e "Pedir o que falta" na ficha da equipe; recado no cartão

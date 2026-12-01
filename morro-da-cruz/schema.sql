@@ -1,5 +1,5 @@
 -- Sistema de Gestão e Mapa Iluminado — Morro da Cruz (CT Caesb × Ankara 10239/2026, LC 014/2026)
--- Esquema v7. Banco SQLite local.
+-- Esquema v27. Banco SQLite local.
 --   * Identidades estáveis próprias (TR-/EL-/AT-/IP-) separadas dos nomes visíveis, que são versionados.
 --   * Toda linha importada guarda proveniência (arquivo + hash + aba + linha + células).
 --   * Importação nunca apaga: o que sai de uma revisão fica com vigente = 0.
@@ -14,6 +14,7 @@
 --     validação da imagem antes de aceitar a foto como evidência.
 --   * v18: nota de serviço por upload (notas_servico, ns_segmentos; tipos NS_* em documentos) e a origem de cada
 --     liberação, cadastro de campo e intervalo executado gravados a partir dela (ns_segmento_id).
+--   * v24: frentes do projeto independentes das equipes; criação e composição manual, exclusão sem apagar histórico.
 PRAGMA foreign_keys = ON;
 
 CREATE TABLE IF NOT EXISTS schema_versao (
@@ -112,10 +113,22 @@ CREATE TABLE IF NOT EXISTS reajuste_indices (
 );
 
 -- ---------------------------------------------------------------- equipes
+CREATE TABLE IF NOT EXISTS frentes (
+  id TEXT PRIMARY KEY,
+  nome TEXT NOT NULL
+);
+
 CREATE TABLE IF NOT EXISTS equipes (
-  id TEXT PRIMARY KEY,                 -- Zona01..Zona11, ADUTORA, CH (frentes)
+  id TEXT PRIMARY KEY,                 -- sigla estável: A1, A2, E1.1, E1.2, E2.1...; legado preservado
   nome TEXT NOT NULL,
-  cor TEXT
+  cor TEXT,
+  empresa TEXT,
+  numero INTEGER,
+  ativa INTEGER NOT NULL DEFAULT 1 CHECK (ativa IN (0,1)),
+  criada_em TEXT,
+  criada_por TEXT,
+  excluida_em TEXT,
+  excluida_por TEXT
 );
 
 CREATE TABLE IF NOT EXISTS funcionarios (
@@ -137,7 +150,7 @@ CREATE TABLE IF NOT EXISTS trechos (
   ponto TEXT NOT NULL,                 -- nome visível vigente (col. R): Zona01_PB01_Rede_TR001
   vigente INTEGER NOT NULL DEFAULT 1,
   item INTEGER,
-  frente_id TEXT REFERENCES equipes(id),
+  frente_id TEXT REFERENCES frentes(id),
   equipe TEXT,
   tipo TEXT,
   pb TEXT,
@@ -187,7 +200,7 @@ CREATE TABLE IF NOT EXISTS atividades (
   elemento_id TEXT NOT NULL REFERENCES elementos(id),
   tipo_frente TEXT NOT NULL,           -- Rede / CH / Adutora (da nomenclatura)
   nomenclatura TEXT NOT NULL,          -- nome visível vigente (col. K)
-  frente_id TEXT REFERENCES equipes(id),  -- LOCAL (col. M)
+  frente_id TEXT REFERENCES frentes(id),  -- LOCAL (col. M)
   equipe TEXT,                         -- col. AE
   vigente INTEGER NOT NULL DEFAULT 1,
   UNIQUE (elemento_id, tipo_frente)
@@ -464,7 +477,7 @@ CREATE TABLE IF NOT EXISTS clima (
   data TEXT NOT NULL,
   equipe_id TEXT NOT NULL REFERENCES equipes(id),
   turno TEXT NOT NULL CHECK (turno IN ('MANHA','TARDE')),
-  condicao TEXT NOT NULL CHECK (condicao IN ('SOL','CHUVA_FRACA_TENDA','PARALISADO_CHUVA','VALA_ALAGADA_BOMBA')),
+  condicao TEXT NOT NULL CHECK (condicao IN ('SEM_CHUVA','SOL','CHUVA_FRACA_TENDA','PARALISADO_CHUVA','VALA_ALAGADA_BOMBA')),
   PRIMARY KEY (data, equipe_id, turno)
 );
 
@@ -781,7 +794,7 @@ CREATE TABLE IF NOT EXISTS solicitacao_itens (
 -- Solicitação de material: destino por frente, itens descritos/fotografados e vínculo informativo com notas.
 CREATE TABLE IF NOT EXISTS solicitacao_detalhes (
   solicitacao_id INTEGER PRIMARY KEY REFERENCES solicitacoes_compra(id),
-  frente_id TEXT NOT NULL REFERENCES equipes(id)
+  frente_id TEXT NOT NULL REFERENCES frentes(id)
 );
 CREATE TABLE IF NOT EXISTS solicitacao_avulsos (
   id INTEGER PRIMARY KEY,
@@ -974,7 +987,7 @@ CREATE TABLE IF NOT EXISTS notas_servico (
   localizacao TEXT, titulo TEXT,
   zona TEXT, pb TEXT,
   equipe_id TEXT REFERENCES equipes(id),   -- NS do dia: a equipe que executou
-  pdf_id INTEGER NOT NULL REFERENCES documentos(id),
+  pdf_id INTEGER REFERENCES documentos(id),
   croqui_id INTEGER REFERENCES documentos(id),
   planilha_id INTEGER REFERENCES documentos(id),
   impressao TEXT NOT NULL,             -- impressão dos dados lidos: a mesma NS em outro arquivo tem a mesma impressão
@@ -983,7 +996,10 @@ CREATE TABLE IF NOT EXISTS notas_servico (
   status TEXT NOT NULL DEFAULT 'REGISTRADA' CHECK (status IN ('REGISTRADA','SUBSTITUIDA','ANULADA')),
   substitui_id INTEGER REFERENCES notas_servico(id),
   registrada_por TEXT NOT NULL, registrada_em TEXT NOT NULL,
-  anulada_por TEXT, anulada_em TEXT, anulada_motivo TEXT
+  anulada_por TEXT, anulada_em TEXT, anulada_motivo TEXT,
+  arquivo_locacao TEXT,
+  CHECK ((pdf_id IS NOT NULL AND arquivo_locacao IS NULL)
+      OR (tipo='TOPOGRAFIA' AND pdf_id IS NULL AND planilha_id IS NOT NULL AND arquivo_locacao IS NOT NULL))
 );
 -- uma NS vigente por número; a NS do dia, por número, equipe e dia (mais de uma por equipe e dia é permitido)
 CREATE UNIQUE INDEX IF NOT EXISTS ux_ns_numero ON notas_servico(contrato, tipo, numero)
@@ -991,6 +1007,15 @@ CREATE UNIQUE INDEX IF NOT EXISTS ux_ns_numero ON notas_servico(contrato, tipo, 
 CREATE UNIQUE INDEX IF NOT EXISTS ux_ns_dia_numero ON notas_servico(contrato, numero, equipe_id, data)
   WHERE status = 'REGISTRADA' AND tipo = 'EXECUCAO';
 CREATE INDEX IF NOT EXISTS ix_ns_dia ON notas_servico(tipo, data, equipe_id);
+
+CREATE TABLE IF NOT EXISTS ns_locacao_croquis (
+  ns_id INTEGER NOT NULL REFERENCES notas_servico(id),
+  ordem INTEGER NOT NULL,
+  documento_id INTEGER NOT NULL REFERENCES documentos(id),
+  PRIMARY KEY(ns_id, ordem),
+  UNIQUE(ns_id, documento_id)
+);
+
 -- Segmento da NS (de elemento a elemento; juntado quando passa por um cruzamento) casado com o trecho físico de
 -- topologia.py. A cópia dos membros do trecho físico é a da conferência: a topologia pode mudar depois.
 -- situacao: AUTOMATICO (casamento único, mesmo DE, diferença dentro da tolerância) · CONFIRMAR (mais de um candidato ou
@@ -1069,18 +1094,30 @@ CREATE TABLE IF NOT EXISTS apropriacoes (
   local_tipo TEXT CHECK (local_tipo IN ('CANTEIRO','ZONA','TRECHO','ATIVIDADE')),
   local_id TEXT,
   local_texto TEXT,
-  executor_tipo TEXT NOT NULL CHECK (executor_tipo IN ('EQUIPE_OBRA','OUTRA_OBRA','TERCEIRO')),
+  executor_tipo TEXT NOT NULL CHECK (executor_tipo IN ('NAO_INFORMADO','EQUIPE_OBRA','OUTRA_OBRA','TERCEIRO')),
   equipe_id TEXT REFERENCES equipes(id),
   executor_obra TEXT,                  -- outra obra ou contrato da Ankara
   executor_nome TEXT,                  -- equipe da outra obra ou nome do terceiro
   o_que_foi_feito TEXT NOT NULL,
   memoria_calculo TEXT NOT NULL,
+  calculo_json TEXT,                  -- parcelas e dimensões informadas; não reconstruídas do total antigo
   justificativa TEXT NOT NULL,
   registrado_por TEXT NOT NULL, registrado_em TEXT NOT NULL,
   estornado_por TEXT, estornado_em TEXT, estorno_motivo TEXT,
   CHECK ((bm_item_id IS NULL) <> (item_novo_id IS NULL))
 );
 CREATE INDEX IF NOT EXISTS ix_apropriacoes ON apropriacoes(data);
+-- Correção da data de uma apropriação (D-204): a data de antes fica guardada, com o motivo, quem corrigiu e quando
+CREATE TABLE IF NOT EXISTS apropriacao_correcoes (
+  id INTEGER PRIMARY KEY,
+  apropriacao_id INTEGER NOT NULL REFERENCES apropriacoes(id),
+  campo TEXT NOT NULL CHECK (campo IN ('data')),
+  antes TEXT NOT NULL,
+  depois TEXT NOT NULL,
+  motivo TEXT NOT NULL,
+  por TEXT NOT NULL, em TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS ix_apropriacao_correcoes ON apropriacao_correcoes(apropriacao_id);
 CREATE TABLE IF NOT EXISTS apropriacao_documentos (
   apropriacao_id INTEGER NOT NULL REFERENCES apropriacoes(id),
   documento_id INTEGER NOT NULL REFERENCES documentos(id),
@@ -1097,6 +1134,7 @@ CREATE TABLE IF NOT EXISTS usuarios (
   nome TEXT NOT NULL,
   perfil TEXT NOT NULL,
   senha TEXT NOT NULL,
+  email TEXT,
   equipe_id TEXT REFERENCES equipes(id),     -- perfil EQUIPE só lança para a própria equipe
   ativo INTEGER NOT NULL DEFAULT 1 CHECK (ativo IN (0,1)),
   criado_em TEXT NOT NULL,
@@ -1204,3 +1242,53 @@ CREATE INDEX IF NOT EXISTS ix_soldas ON soldas(alvo_tipo, alvo_id);
 CREATE INDEX IF NOT EXISTS ix_fotos_alvo ON fotos(alvo_tipo, alvo_id);
 CREATE INDEX IF NOT EXISTS ix_lanc_med ON medicao_lancamentos(medicao_id, gaveta);
 CREATE INDEX IF NOT EXISTS ix_prov_fonte ON proveniencia(fonte_id);
+
+-- v25: a nota antes recebida só como planejamento pode registrar execução com equipe e clima indicados.
+CREATE TABLE IF NOT EXISTS ns_execucoes_origem (
+  ns_servico_id INTEGER PRIMARY KEY REFERENCES notas_servico(id),
+  ns_execucao_id INTEGER NOT NULL UNIQUE REFERENCES notas_servico(id),
+  registrada_em TEXT NOT NULL,
+  registrada_por TEXT NOT NULL
+);
+
+-- v26: chuva relatada na interferência; resolver não apaga o clima que ocorreu naquele dia.
+CREATE TABLE IF NOT EXISTS ocorrencia_chuvas (
+  ocorrencia_id INTEGER PRIMARY KEY REFERENCES ocorrencias(id),
+  turno TEXT NOT NULL CHECK (turno IN ('MANHA','TARDE','DIA_TODO')),
+  condicao TEXT NOT NULL CHECK (condicao IN ('CHUVA_FRACA_TENDA','PARALISADO_CHUVA','VALA_ALAGADA_BOMBA'))
+);
+
+-- v28: aceite prévio da Caesb. Não libera a medição oficial (D-56).
+CREATE TABLE IF NOT EXISTS fiscalizacao_envios (
+  id INTEGER PRIMARY KEY,
+  medicao_id INTEGER NOT NULL REFERENCES medicoes(id),
+  enviado_por TEXT NOT NULL, enviado_em TEXT NOT NULL, obs TEXT,
+  email_situacao TEXT, email_detalhe TEXT
+);
+CREATE TABLE IF NOT EXISTS fiscalizacao_linhas (
+  lancamento_id INTEGER PRIMARY KEY REFERENCES medicao_lancamentos(id),
+  medicao_id INTEGER NOT NULL REFERENCES medicoes(id),
+  situacao TEXT NOT NULL CHECK(situacao IN ('AGUARDANDO','ACEITA','REDUZIDA','RECUSADA','CANCELADA')),
+  envio_id INTEGER NOT NULL REFERENCES fiscalizacao_envios(id),
+  quantidade_enviada REAL NOT NULL CHECK(quantidade_enviada>0), quantidade_aceita REAL,
+  quantidade_anterior REAL NOT NULL DEFAULT 0 CHECK(quantidade_anterior>=0),
+  assinatura TEXT NOT NULL, retrato TEXT NOT NULL, motivo TEXT,
+  respondido_por TEXT, respondido_em TEXT, atualizado_em TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS fiscalizacao_eventos (
+  id INTEGER PRIMARY KEY,
+  lancamento_id INTEGER NOT NULL REFERENCES medicao_lancamentos(id),
+  medicao_id INTEGER NOT NULL REFERENCES medicoes(id),
+  acao TEXT NOT NULL CHECK(acao IN ('ENVIADA','REENVIADA','ACEITA','REDUZIDA','RECUSADA','REABERTA','CANCELADA')),
+  quantidade REAL, motivo TEXT, por TEXT NOT NULL, nome TEXT NOT NULL, perfil TEXT NOT NULL, em TEXT NOT NULL,
+  retrato TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS fiscalizacao_emails (
+  id INTEGER PRIMARY KEY,
+  medicao_id INTEGER NOT NULL REFERENCES medicoes(id), envio_id INTEGER REFERENCES fiscalizacao_envios(id),
+  acao TEXT NOT NULL, perfil_destino TEXT NOT NULL, linhas INTEGER NOT NULL, valor REAL NOT NULL,
+  situacao TEXT NOT NULL, detalhe TEXT, criado_em TEXT NOT NULL, concluido_em TEXT
+);
+CREATE INDEX IF NOT EXISTS ix_fiscalizacao_med ON fiscalizacao_linhas(medicao_id,situacao);
+CREATE INDEX IF NOT EXISTS ix_fiscalizacao_eventos ON fiscalizacao_eventos(medicao_id,id);
+CREATE INDEX IF NOT EXISTS ix_fiscalizacao_emails ON fiscalizacao_emails(situacao,id);

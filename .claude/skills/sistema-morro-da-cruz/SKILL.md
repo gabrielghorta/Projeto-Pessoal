@@ -5,7 +5,7 @@ description: Tudo o que é preciso para dar continuidade à obra Morro da Cruz (
 
 # Obra Morro da Cruz — web app, cronograma, contrato Caesb × Ankara e dados do projeto
 
-Estado em **30/10/2026**. Esquema do banco **v22**. Site no PythonAnywhere a partir do ramo
+Estado desta entrega em **17/11/2026**. Esquema do banco **v28**. Site no PythonAnywhere a partir do ramo
 `claude/powerbi-modifications-wqxekj` do repositório `gabrielghorta/Projeto-Pessoal` (pasta `morro-da-cruz/`).
 
 ## 0. Como usar esta skill (e retomar numa sessão nova)
@@ -29,7 +29,64 @@ Estado em **30/10/2026**. Esquema do banco **v22**. Site no PythonAnywhere a par
 | `references/historico-e-pendencias.md` | quiser saber o que já foi feito (PRs), as decisões recentes, o que falta e o jeito de trabalhar com o responsável |
 | `scripts/zerar_dados_de_teste.sh` | o responsável pedir para zerar os dados de teste do site |
 
-## 1. Estado atual (03/11/2026)
+O assistente (IA conversacional) tem guia próprio no repositório: `morro-da-cruz/docs/ASSISTENTE_IA.md`; o resumo está
+na seção "Assistente" de `references/webapp.md`.
+
+## 1. Estado atual (18/11/2026)
+
+- **Dados oficiais e regras da medição (D-231 a D-250, 18/11/2026):** o responsável aprovou o CTRL-02 (assinado pelo
+  cargo) e respondeu as decisões da medição. A §41 de `morro-da-cruz/docs/DECISOES_PENDENTES.md` diz o que já está no
+  sistema e o que falta implementar. A troca do site para o banco oficial está em `morro-da-cruz/docs/NUVEM.md` §3. Os
+  usuários e as equipes são recriados à mão, e nenhum lançamento de teste passa para o oficial. Quando o servidor abre
+  outro banco, a tela apaga o que o navegador guardou do anterior (`server.identidade_banco`).
+
+- **Fiscalização (D-229 e D-230, banco v28):** a Engenharia encaminha as linhas com OK interno. O fiscal vê o
+  Mapa iluminado e responde em Fiscalização. O pacote usa a quantidade aceita, inclusive enquanto o saldo estiver
+  em análise. Soldas verificadas com item contratual entram na proposta. Ver `morro-da-cruz/docs/FISCALIZACAO.md`.
+
+- **Assistente: histórico quase zero e conhecimento por seção (D-226, 15/11/2026):** a conversa não é guardada nem
+  enviada; vão a mensagem, o rascunho, as opções da tela e só a última pergunta da IA sem resposta. O que a IA sabe fica
+  em `morro-da-cruz/docs/CONHECIMENTO_IA.md` (vai ao modelo só a seção da pergunta); funções por perfil e etapa.
+  Medido com a API real: −22 % de tokens, 6 de 6 conversas certas (`ferramentas/assistente/medir_tokens.py`). O OK
+  interno **não** exige cadastro de campo (regra do servidor).
+- **Assistente, a IA conversacional (D-219 a D-224, 14/11/2026, sem mudança de esquema):** tela “O que você quer
+  fazer?” (menu e Início). O modelo (Groq gratuito, `openai/gpt-oss-20b`, chave `GROQ_API_KEY` em `segredos.env`, fora
+  do Git) só interpreta; o código valida, calcula e monta o rascunho (pedido de material, chuva ou interferência,
+  apropriação direta); a pessoa confere e o toque grava pela rota de sempre. Todo login conversa; a permissão é
+  conferida no código. Custo zero obrigatório: sem troca de serviço; teto de 200 mil tokens por dia (uns 140
+  mensagens) e 8 mil por minuto; sem cota, aviso e formulário manual. `assistente.py`, `web/assistente.js`,
+  `config/assistente.json`, `docs/ASSISTENTE_IA.md`. Pendente: confirmar se o PythonAnywhere gratuito alcança
+  `api.groq.com` (`python3 assistente.py testar`).
+
+- **Revisão da memória e RM Word (D-218, v26):** apropriação por lados individuais ou soma, uma parte por linha
+  calculável na MC (perímetro/altura/volume e repetições). JSON v2 lê v1 sem inventar lados. Choveu é atalho para uma
+  equipe ou o lote distinto de check-ins do dia. Word com namespaces/ordem OOXML, visual REV01, conteúdo Lago Sul,
+  cabeçalho e datas brasileiros, croquis/estacas e checklists só para serviço registrado. PDF anterior preservado.
+  Guia `docs/CAMPO_MEMORIA_RM_WORD.md`; testes `tests/test_revisao_pr35.py`. Revisão em ramo próprio, sem push até OK.
+
+- **Campo/memória/RM (D-215–217, v26):** sem chuva como premissa identificada; exceções em Interferências e chuva,
+  sem clima obrigatório na NS/apontamento. Apropriação com medidas m/m²/m³, extras opcionais e conta na MC do BM.
+  RM em DOCX nativo editável; PDF explícito ainda disponível. Migração não inventa medidas/chuva. D-214 pertence
+  ao PR #34 do mapa. Guia `docs/CAMPO_MEMORIA_RM_WORD.md`.
+
+
+- **Notas de serviço, 05/11/2026 (D-213, v25):** página única Nota de serviço registra execução a partir de PDF +
+  croqui, equipe e clima. Acende o executado e aguarda o supervisor. SERVICO antigo é histórico, com ação Registrar
+  execução para usar seus anexos; migração não inventa equipe/clima nem lança automaticamente. Topografia/Cadastro
+  preservados. Ver `docs/NOTAS_DE_SERVICO.md`.
+
+
+- **Equipes, 05/11/2026 (D-212, v24):** cadastro começa sem equipes ativas. O usuário cria A1/A2, E1.1/E1.2,
+  E2.1/E2.2 e designa integrantes; pode criar outras. Zonas em `frentes`, independentes das equipes. Legado só no
+  histórico; importação não recria equipes. Ver `docs/EQUIPES_CADASTRO_MANUAL.md`.
+
+- **Contraste do Mapa iluminado, 05/11/2026 (D-211):** cores saturadas e traço mais largo no que já teve trabalho,
+  com contorno nos quatro fundos e durante os gestos. Topografia em azul forte; não iniciado cinza fino tracejado.
+  Etapas, aprovação Caesb, filtros e Programação preservados. Ver seção 28 de `DECISOES_PENDENTES.md`.
+
+- **Mapas, 04/11/2026 (D-209):** fundo padrão contínuo OpenStreetMap gratuito nos dois mapas, enquadramento e limite
+  da prancha 01 do DWG, canteiro real só para destacar/aproximar. Cores, opções e regras dos PRs anteriores preservadas;
+  satélite como alternativa. Ver `references/webapp.md` e `morro-da-cruz/docs/MAPA_RUAS_PRANCHA01.md`.
 
 - **Mesclado no ramo do site:** até o PR #17 (v22 com pedir material e entrega por linha; Subadutora; trechos
   finos). O site só muda depois que o responsável roda o comando de atualização (§8).
@@ -52,8 +109,11 @@ Estado em **30/10/2026**. Esquema do banco **v22**. Site no PythonAnywhere a par
   requisição aberta → aguardando a entrega → recebida; inventário ajusta na hora; almoxarife identifica a linha da
   nota; no mapa, uma etiqueta por equipe e o contorno dos trechos do dia. O 2º PR do fluxo (Início com "o que espera
   por mim", recado, linha do tempo, programação de amanhã com corte às 17h) está em `historico-e-pendencias.md`.
-- **Banco no site:** o de demonstração (`dados_demo/`, faixa DEMONSTRAÇÃO). A importação real espera a D-01.
-- **Medição:** só de TESTE (D-56). O pacote mensal no BM REV04 já é gerado com a marca "TESTE – NÃO OFICIAL".
+- **Relatório mensal em PDF, 04/11/2026 (D-207, D-208), no ramo `claude/relatorio-mensal-pdf`:** a tela Relatórios gera o
+  RM da medição escolhida em PDF (capítulos do Lago Sul, visual do relatório de conexões, tudo do banco; o que falta sai
+  PENDENTE), no lugar da planilha. `relatorio_mensal.py` e `pdf_simples.py`.
+- **Banco no site:** o oficial (`dados/morro_da_cruz.db`) depois da troca de 18/11/2026 (D-231). Antes disso, o de demonstração (`dados_demo/`, faixa DEMONSTRAÇÃO).
+- **Medição:** só de TESTE (D-56) até as regras "a implementar" da §41 (D-235 a D-237, D-239, D-240, D-242, D-244, D-245) e a resposta do ofício (D-248). O pacote mensal no BM REV04 já é gerado com a marca "TESTE – NÃO OFICIAL".
 - **Próximos passos:** `references/historico-e-pendencias.md`.
 
 ## 2. A obra em uma página
@@ -188,6 +248,11 @@ o que foi lançado, mantém usuários e planilhas, guarda cópia antes, para se 
 `MPXJ=1 bash gerar_rev01.sh` (REV01, com as conferências).
 
 **Testes:** `cd morro-da-cruz && python -m unittest discover -s tests`.
+
+**Assistente:** `python3 assistente.py testar` (chave e saída para a internet, no console do servidor);
+`python3 ferramentas/assistente/validar_api_real.py` (os quatro usos com a API real, em banco descartável; gasta uns 55
+mil dos 200 mil tokens gratuitos do dia). Ao mexer no texto enviado ao modelo, meça de novo: o modelo é pequeno e muda
+de comportamento com pouca coisa.
 
 ## 9. Manter esta skill
 

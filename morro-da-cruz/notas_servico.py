@@ -5,9 +5,8 @@ a pessoa conferiu, numa transação.
 * TOPOGRAFIA: liberação topográfica só no que ainda não está liberado.
 * CADASTRO: cadastro de campo só sobre o executado (assentado) até a data da nota; o resto é recusado, fica escrito no
   segmento e só entra à mão ("Aplicar de novo", aplicar()) se o assentamento até essa data for registrado depois.
-* SERVICO: o plano do serviço da zona (PDF + croqui); não grava nada, mas cada trecho precisa estar liberado pela
-  topografia até a data da nota (ordem obrigatória topografia → serviço → cadastro, D-20).
-* EXECUCAO: a NS do dia (ver a seção "NS do dia" mais abaixo).
+* SERVICO: histórico anterior à D-213, preservado sem inventar execução; executar_recebida reaproveita os anexos.
+* EXECUCAO: a nota de serviço da equipe registra execução informada, com PDF + croqui, equipe e clima (D-213).
 A 06.1 continua sendo a unidade do BM e da medição: o trecho físico (topologia.py) só converte metros da NS em metros de
 cada linha. Pesquisa: docs/ns/01_NS_x_trechos_e_registros.md e docs/ns/03_armazenamento_e_upload.md.
 """
@@ -15,6 +14,7 @@ import base64
 import binascii
 import hashlib
 import json
+import os
 import re
 from datetime import date
 
@@ -26,7 +26,16 @@ import servicos as S
 import topologia as TP
 from servicos import RegraViolada, _agora, _one, _rows, transacao
 
-TIPOS = {"TOPOGRAFIA": "Topografia", "CADASTRO": "Cadastro de campo", "SERVICO": "Serviço de obra", "EXECUCAO": "Do dia (execução)"}
+TIPOS = {"TOPOGRAFIA": "Topografia", "CADASTRO": "Cadastro de campo", "SERVICO": "Nota de serviço", "EXECUCAO": "Nota de serviço"}
+# Palavras do bloco da NS que confirmam o tipo escolhido (D-210), pela raiz: o bloco pode dizer "TOPOGRAFIA",
+# "LIBERAÇÃO TOPOGRÁFICA" ou "LOCAÇÃO" (topografia) e "CADASTRO" ou "CADASTRAL" (cadastro de campo).
+RAIZES_TIPO = {"TOPOGRAFIA": ("TOPOGRAF", "LOCACAO"), "CADASTRO": ("CADASTR",)}
+
+
+def tipo_confere(tipo, bloco):
+    """True se o bloco da NS combina com o tipo escolhido (ou se não há o que conferir: bloco vazio, tipo sem raiz)."""
+    b = L.norm_txt(bloco)
+    return not b or tipo not in RAIZES_TIPO or any(r in b for r in RAIZES_TIPO[tipo])
 PERMISSAO_TIPO = {"TOPOGRAFIA": "topografia", "CADASTRO": "cadastro_campo"}      # além de notas_servico, para registrar
 TOL_ABS, TOL_REL, LIM_REL = 0.10, 0.005, 0.05       # diferença NS × projeto: OK até max(0,10 m; 0,5 %); aviso até 5 %
 LIMITE_CROQUI = 15 * 1024 * 1024
@@ -86,6 +95,10 @@ def referencia(numero, folhas):
     """Texto da NS gravado em cada registro: 'NS 012 fl. 01/01' (ou 'fl. 01–02/02')."""
     n = int(folhas or 1)
     return f"NS {numero} fl. {'01' if n == 1 else f'01–{n:02d}'}/{n:02d}"
+
+
+def _referencia_reg(ns):
+    return ns.get("arquivo_locacao") or referencia(ns["numero"], ns["folhas"])
 
 
 def _diferenca_ok(ns_m, proj_m):
@@ -244,14 +257,6 @@ def _fora(ls, k):
     return f"linha {k + 1} ({ls[k].get('elemento') or 'sem elemento'}) sem elemento da rede: fora dos segmentos"
 
 
-def _fora_faixa(ls, ks):
-    """'linhas 1 a 3 (0,00 a 40,00 m; NÓ 86) sem elemento da rede: fora dos segmentos', para a planilha da topografia."""
-    els = ", ".join(dict.fromkeys(ls[k]["elemento"] for k in ks if ls[k].get("elemento")))
-    a, b = ls[ks[0]].get("dist_acumulada"), ls[ks[-1]].get("dist_acumulada")
-    qual = f"linha {ks[0] + 1}" if len(ks) == 1 else f"linhas {ks[0] + 1} a {ks[-1] + 1}"
-    return f"{qual} ({_m(a)}{'' if len(ks) == 1 else f' a {_m(b)}'} m{'; ' + els if els else ''}) sem elemento da rede: fora dos segmentos"
-
-
 def _soltas(ls, rec, gi, ctx_g):
     """NS do dia: a última linha sem elemento depois do último elemento é onde a execução parou; a primeira linha sem
     elemento antes do primeiro é de onde ela continuou (dia anterior). Cada uma vira um segmento com uma ponta só."""
@@ -281,22 +286,15 @@ def _segmentos_grupo(g, gi, ind, ctx, soltas=False):
     cg = L.contexto_zona_pb(g.get("titulo"))
     ctx_g.update({k: v for k, v in cg.items() if v})
     rec = [k for k, l in enumerate(ls) if chave_rede(l.get("elemento"))]
-    topo = g.get("modelo") == "TOPOGRAFIA"         # na planilha da topografia, a estaca sem elemento é o normal: sem aviso
     segs = []
     for i, j in zip(rec, rec[1:]):
         ka, kb = chave_rede(ls[i]["elemento"]), chave_rede(ls[j]["elemento"])
         segs.append({"grupo": gi, "i": i, "j": j, "ka": ka, "kb": kb, "cands": _vaos(ind, ka, kb, ctx_g),
-                     "avisos": [_no_meio(ls, k) for k in range(i + 1, j) if not (topo and not ls[k].get("elemento"))],
-                     "ctx": ctx_g})
+                     "avisos": [_no_meio(ls, k) for k in range(i + 1, j)], "ctx": ctx_g})
     pontas = _soltas(ls, rec, gi, ctx_g) if soltas and rec else []
     if segs and not pontas:                        # linhas sem elemento antes do 1º ou depois do último: ficam de fora
-        if topo:                                   # na topografia, um aviso por ponta (são muitas estacas)
-            for ks, s in (([k for k in range(rec[0])], segs[0]), ([k for k in range(rec[-1] + 1, len(ls))], segs[-1])):
-                if ks:
-                    s["avisos"].append(_fora_faixa(ls, ks))
-        else:
-            for k in [k for k in range(len(ls)) if k < rec[0] or k > rec[-1]]:
-                (segs[0] if k < rec[0] else segs[-1])["avisos"].append(_fora(ls, k))
+        for k in [k for k in range(len(ls)) if k < rec[0] or k > rec[-1]]:
+            (segs[0] if k < rec[0] else segs[-1])["avisos"].append(_fora(ls, k))
     mudou = True
     while mudou:
         mudou = False
@@ -487,7 +485,7 @@ def _aplicar_segmento(conn, ns, seg, por):
     """Grava o plano de um segmento (TOPOGRAFIA ou CADASTRO), uma linha da 06.1 por vez: uma recusa numa linha (avanço
     legado sem posição, trecho retirado) fica como pendência dela sem desfazer as outras. Devolve (gravado, pendente,
     motivos)."""
-    ref = referencia(ns["numero"], ns["folhas"])
+    ref = _referencia_reg(ns)
     gravado, pendente, motivos = 0.0, 0.0, []
     for item in plano(conn, ns["tipo"], _fisico_salvo(seg), seg["ini_fisico_m"], seg["fim_fisico_m"], ns["data"], seg["id"]):
         for a, b in item["gravar"]:
@@ -505,24 +503,19 @@ def _aplicar_segmento(conn, ns, seg, por):
         if item["pendente"]:
             pendente += R.comprimento(item["pendente"])
             motivos.append("recusado: " + R.falta_na_ordem(item["ponto"], item["pendente"], f"a execução até {_data_br(ns['data'])}",
-                                                         "registre a NS do dia antes e use \"Aplicar de novo\""))
+                                                         "registre a execução pela nota antes e use \"Aplicar de novo\""))
     return round(gravado, 3), round(pendente, 3), motivos
 
 
 # ------------------------------------------------------------------ ler, registrar, aplicar, anular
 def _ler_arquivos(conn, pdf_b64, planilha_b64=None, hoje=None):
-    """(pdf, planilha, ns, principal). O PDF é opcional quando vem a planilha: a do modelo da topografia é lida sozinha
-    (ns_topografia), e a do modelo Caesb também vale sem o PDF. O principal (o PDF, ou a planilha quando não há PDF) é o
-    arquivo que identifica a NS: é ele que vai em pdf_id e no "mesmo arquivo já registrado"."""
-    pdf = _bytes(pdf_b64, "o PDF da nota de serviço", L.LIMITE_PDF) if pdf_b64 else None
+    pdf = _bytes(pdf_b64, "o PDF da nota de serviço", L.LIMITE_PDF)
     planilha = _bytes(planilha_b64, "a planilha da nota de serviço", L.LIMITE_PLANILHA) if planilha_b64 else None
-    if not pdf and not planilha:
-        raise RegraViolada("Envie o PDF ou a planilha (.xlsx ou .xls) da nota de serviço.")
     try:
-        ns = L.ler_documentos(pdf, planilha, S.contrato(conn), hoje or RL.hoje().isoformat())
+        ns = L.ler(pdf, S.contrato(conn), hoje or RL.hoje().isoformat(), planilha=planilha)
     except L.LeituraRecusada as e:
         raise RegraViolada(str(e)) from None
-    return pdf, planilha, ns, pdf or planilha
+    return pdf, planilha, ns
 
 
 def _cabeca(conn, ns_id):
@@ -566,7 +559,7 @@ def ler(conn, tipo, pdf_b64, planilha_b64=None, zona=None, pb=None, hoje=None, c
     do que seria gravado por linha da 06.1 e a conferência do croqui."""
     if tipo not in TIPOS or tipo == "EXECUCAO":
         raise RegraViolada("Tipo de nota de serviço inválido (TOPOGRAFIA, CADASTRO ou SERVICO).")
-    _, _, ns, principal = _ler_arquivos(conn, pdf_b64, planilha_b64, hoje)
+    pdf, _, ns = _ler_arquivos(conn, pdf_b64, planilha_b64, hoje)
     ctx = _contexto(ns, zona, pb)
     segs = casar(conn, ns, ctx)
     data = ns["cabecalho"].get("data")
@@ -580,10 +573,9 @@ def ler(conn, tipo, pdf_b64, planilha_b64=None, zona=None, pb=None, hoje=None, c
             s["avisos"] = list(s.get("avisos") or []) + [
                 f"{_m(post)} m já estão liberados por NS de data posterior a esta: a liberação fica com a data da outra. Para "
                 "valer a data desta, anule a NS posterior e envie as duas na ordem das datas."]
-    por_arquivo, mesma = _ja_registrada(conn, ns, tipo, hashlib.sha256(principal).hexdigest())
+    por_arquivo, mesma = _ja_registrada(conn, ns, tipo, hashlib.sha256(pdf).hexdigest())
     aviso_tipo = None
-    bloco = L.norm_txt(ns["cabecalho"].get("bloco"))
-    if bloco and tipo in ("TOPOGRAFIA", "CADASTRO") and tipo not in bloco:
+    if not tipo_confere(tipo, ns["cabecalho"].get("bloco")):
         aviso_tipo = f"o bloco da NS diz '{ns['cabecalho'].get('bloco')}' e o tipo escolhido é {TIPOS[tipo]}"
     return {"tipo": tipo, "leitura": _resumo_leitura(ns), "contexto": ctx, "segmentos": segs, "impressao": ns["impressao_dados"],
             "contrato_ok": L.norm_contrato(ns["cabecalho"].get("contrato")) == L.norm_contrato(S.contrato(conn)),
@@ -672,11 +664,12 @@ def _inserir_ns(conn, tipo, ns, ctx, pdf_id, croqui_id, planilha_id, por, equipe
         leitura["avisos_croqui"] = ns["avisos_croqui"]
     return conn.execute(
         """INSERT INTO notas_servico(tipo,contrato,numero,folhas,data,localizacao,titulo,zona,pb,equipe_id,pdf_id,croqui_id,
-             planilha_id,impressao,leitura,extensao_m,status,substitui_id,registrada_por,registrada_em)
-           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'REGISTRADA',?,?,?)""",
+             planilha_id,impressao,leitura,extensao_m,status,substitui_id,registrada_por,registrada_em,arquivo_locacao)
+           VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,'REGISTRADA',?,?,?,?)""",
         (tipo, L.norm_contrato(cab.get("contrato")), str(cab.get("numero")), int(cab.get("total_folhas") or 1), cab["data"],
          cab.get("localizacao"), cab.get("titulo"), ctx.get("zona"), ctx.get("pb"), equipe_id, pdf_id, croqui_id, planilha_id,
-         ns["impressao_dados"], json.dumps(leitura, ensure_ascii=False, default=str), ext, substitui_id, por, _agora())).lastrowid
+         ns["impressao_dados"], json.dumps(leitura, ensure_ascii=False, default=str), ext, substitui_id, por, _agora(),
+         ns.get("arquivo_locacao"))).lastrowid
 
 
 def _inserir_segmento(conn, ns_id, s, por):
@@ -718,10 +711,10 @@ def registrar(conn, tipo, pdf_b64, por, decisoes=None, croqui_b64=None, planilha
     if tipo not in TIPOS or tipo == "EXECUCAO":
         raise RegraViolada("Tipo de nota de serviço inválido (TOPOGRAFIA, CADASTRO ou SERVICO).")
     nomes = nomes or {}
-    pdf, planilha, ns, principal = _ler_arquivos(conn, pdf_b64, planilha_b64, hoje)
+    pdf, planilha, ns = _ler_arquivos(conn, pdf_b64, planilha_b64, hoje)
     if not ns["resultado"]["aceita"]:
         raise RegraViolada("NS recusada: " + "; ".join(ns["resultado"]["motivos"][:4]))
-    por_arquivo, mesma = _ja_registrada(conn, ns, tipo, hashlib.sha256(principal).hexdigest())
+    por_arquivo, mesma = _ja_registrada(conn, ns, tipo, hashlib.sha256(pdf).hexdigest())
     if por_arquivo:
         raise RegraViolada(f"Este arquivo já foi registrado: NS {por_arquivo['numero']} ({TIPOS.get(por_arquivo['tipo'])}), "
                            f"em {str(por_arquivo['registrada_em'])[:10]}.")
@@ -732,9 +725,9 @@ def registrar(conn, tipo, pdf_b64, por, decisoes=None, croqui_b64=None, planilha
         raise RegraViolada("A NS de serviço vai com o croqui (PDF, JPG ou PNG).")
     ns["avisos_croqui"] = _avisos_croqui(croqui_b64, ns)
     with transacao(conn):
-        planilha_id = _guardar(conn, "NS_PLANILHA", planilha, nomes.get("planilha"), por) if planilha else None
-        pdf_id = _guardar(conn, "NS_PDF", pdf, nomes.get("pdf"), por) if pdf else planilha_id   # sem PDF: a planilha
+        pdf_id = _guardar(conn, "NS_PDF", pdf, nomes.get("pdf"), por)
         croqui_id = _croqui(conn, croqui_b64, nomes.get("croqui"), por) if croqui_b64 else None
+        planilha_id = _guardar(conn, "NS_PLANILHA", planilha, nomes.get("planilha"), por) if planilha else None
         if mesma:
             novos = {"pdf_id": pdf_id, **({"croqui_id": croqui_id, "leitura": _leitura_com_croqui(mesma["leitura"], ns["avisos_croqui"])}
                                           if croqui_id else {}),
@@ -794,7 +787,7 @@ def aplicar(conn, ns_id, por):
     falta (nunca duas vezes o mesmo pedaço)."""
     ns = _ns(conn, int(ns_id))
     if ns["status"] != "REGISTRADA":
-        raise RegraViolada(f"NS {ns['numero']} está {ns['status'].lower()}: nada a aplicar.")
+        raise RegraViolada(f"{_referencia_reg(ns)} está {ns['status'].lower()}: nada a aplicar.")
     if ns["tipo"] not in PERMISSAO_TIPO:
         raise RegraViolada("Só a NS de topografia e a de cadastro gravam registros por aqui.")
     out = []
@@ -815,10 +808,10 @@ def anular(conn, ns_id, motivo, por):
     que um reaterro depende), nada muda."""
     ns = _ns(conn, int(ns_id))
     if ns["status"] != "REGISTRADA":
-        raise RegraViolada(f"NS {ns['numero']} já está {ns['status'].lower()}.")
+        raise RegraViolada(f"{_referencia_reg(ns)} já está {ns['status'].lower()}.")
     if not str(motivo or "").strip():
         raise RegraViolada("Informe o motivo da anulação.")
-    motivo = f"NS {ns['numero']} anulada: {str(motivo).strip()}"
+    motivo = f"{_referencia_reg(ns)} anulada: {str(motivo).strip()}"
     segs = [r["id"] for r in conn.execute("SELECT id FROM ns_segmentos WHERE ns_id=?", (ns["id"],))]
     marcas = ",".join("?" * len(segs)) or "NULL"
     with transacao(conn):
@@ -889,13 +882,17 @@ def listar(conn, tipo=None, zona=None, vigentes=True, equipe=None, data=None, li
     for n in lista:
         n.pop("leitura", None)
         n["tipo_nome"] = TIPOS.get(n["tipo"], n["tipo"])
-        n["referencia"] = referencia(n["numero"], n["folhas"])
+        n["referencia"] = _referencia_reg(n)
         n["segmentos"] = _rows(conn.execute(
             "SELECT situacao, COUNT(*) AS n, SUM(aplicado_m) AS aplicado_m, SUM(pendente_m) AS pendente_m FROM ns_segmentos "
             "WHERE ns_id=? GROUP BY situacao", (n["id"],)))
         n["aplicado_m"] = round(sum(x["aplicado_m"] or 0 for x in n["segmentos"]), 3)
         n["pendente_m"] = round(sum(x["pendente_m"] or 0 for x in n["segmentos"]), 3)
         n["drive"] = {q: drive.get(n[f"{q}_id"]) for q in ("pdf", "croqui", "planilha") if n.get(f"{q}_id")}
+        vinculo = _one(conn, """SELECT e.id,e.status FROM ns_execucoes_origem o JOIN notas_servico e ON e.id=o.ns_execucao_id
+                               WHERE o.ns_servico_id=?""", n["id"])
+        n["execucao_id"] = vinculo["id"] if vinculo else None
+        n["execucao_status"] = vinculo["status"] if vinculo else None
     return lista
 
 
@@ -904,7 +901,11 @@ def detalhe(conn, ns_id):
     ns["leitura"] = json.loads(ns["leitura"])
     ns["segmentos"] = segmentos(conn, ns["id"])
     ns["tipo_nome"] = TIPOS.get(ns["tipo"], ns["tipo"])
-    ns["referencia"] = referencia(ns["numero"], ns["folhas"])
+    ns["referencia"] = _referencia_reg(ns)
+    if ns["arquivo_locacao"]:
+        ns["croquis_locacao"] = _rows(conn.execute(
+            """SELECT c.ordem, d.nome_original AS nome FROM ns_locacao_croquis c
+               JOIN documentos d ON d.id=c.documento_id WHERE c.ns_id=? ORDER BY c.ordem""", (ns["id"],)))
     versoes, sid = [], ns["substitui_id"]
     while sid and len(versoes) < 50:                  # a cadeia desta NS: cada versão aponta para a anterior
         v = _one(conn, "SELECT id, pdf_id, croqui_id, planilha_id, registrada_em, substitui_id, status FROM notas_servico "
@@ -919,12 +920,21 @@ def detalhe(conn, ns_id):
 
 def arquivo(conn, ns_id, qual):
     """(documento, nome para baixar) do PDF, croqui ou planilha da NS."""
+    ns = _ns(conn, int(ns_id))
+    croqui = re.fullmatch(r"croqui-(\d+)", qual)
+    if ns["arquivo_locacao"] and croqui:
+        doc = _one(conn, """SELECT d.* FROM ns_locacao_croquis c JOIN documentos d ON d.id=c.documento_id
+                            WHERE c.ns_id=? AND c.ordem=?""", ns["id"], int(croqui[1]))
+        if not doc:
+            raise RegraViolada("Croqui de locação não encontrado.")
+        return ns, doc, doc["nome_original"] or doc["arquivo"]
     if qual not in ("pdf", "croqui", "planilha"):
         raise RegraViolada("Arquivo inválido (pdf, croqui ou planilha).")
-    ns = _ns(conn, int(ns_id))
     doc = _one(conn, "SELECT * FROM documentos WHERE id=?", ns[f"{qual}_id"]) if ns[f"{qual}_id"] else None
     if not doc:
-        raise RegraViolada(f"A NS {ns['numero']} não tem {qual}.")
+        raise RegraViolada(f"{_referencia_reg(ns)} não tem {qual}.")
+    if ns["arquivo_locacao"] and qual == "planilha":
+        return ns, doc, ns["arquivo_locacao"]
     ext = doc["arquivo"].rsplit(".", 1)[-1]
     rot = {"pdf": "", "croqui": " - croqui", "planilha": " - planilha"}[qual]
     return ns, doc, f"NS {ns['numero']}{rot}.{ext}"
@@ -932,7 +942,7 @@ def arquivo(conn, ns_id, qual):
 
 # ------------------------------------------------------------------ NS do dia (EXECUCAO): o que a equipe executou
 # A equipe envia a NS com o que foi executado e o croqui; o sistema lança sozinho o que é inequívoco, como execução
-# INFORMADA (amarela no mapa, sem verificação), e o resto vai, sem gravar, para a fila "NS do dia a conferir".
+# INFORMADA (amarela no mapa, sem verificação), e o resto vai, sem gravar, para a fila "Notas com execução a conferir".
 ETAPAS_DIA = {"ASSENTADO": ("ASSENT",), "REATERRADO": ("REATERR",), "ESCAVADO": ("ESCAV", "VALA ABERTA")}
 ROT_ETAPA = {"ASSENTADO": "assentado", "REATERRADO": "reaterrado", "ESCAVADO": "escavado"}
 FILA = ("CONFIRMAR", "ERRO", "SEM_CORRESPONDENCIA")
@@ -1228,10 +1238,6 @@ def _clima_do_dia(conn, data, equipe_id, clima):
     for turno in ("MANHA", "TARDE"):
         if (clima or {}).get(turno):
             S.registrar_clima(conn, data, equipe_id, turno, clima[turno])
-    turnos = {r[0] for r in conn.execute("SELECT turno FROM clima WHERE data=? AND equipe_id=?", (data, equipe_id))}
-    if turnos != {"MANHA", "TARDE"}:
-        raise RegraViolada(f"Informe o clima da manhã e da tarde de {_data_br(data)}: o diário precisa dele "
-                           "(toque no envio da NS ou marque em Lançamento do dia › Clima do dia).")
 
 
 def gravar_clima(conn, data, equipe_id, clima, corrigir=False):
@@ -1242,7 +1248,7 @@ def gravar_clima(conn, data, equipe_id, clima, corrigir=False):
     atual = dict(conn.execute("SELECT turno, condicao FROM clima WHERE data=? AND equipe_id=?", (data, equipe_id)).fetchall())
     muda = [t for t in ("MANHA", "TARDE") if (clima or {}).get(t) and atual.get(t) not in (None, clima[t])]
     if ns and muda and not corrigir:
-        raise RegraViolada(f"O clima de {_data_br(data)} da equipe {equipe_id} veio com a NS do dia {ns['numero']}, que é a "
+        raise RegraViolada(f"O clima de {_data_br(data)} da equipe {equipe_id} veio com a nota de serviço {ns['numero']}, que é a "
                            "fonte principal: só a engenharia corrige.")
     for turno in ("MANHA", "TARDE"):
         if (clima or {}).get(turno):
@@ -1252,14 +1258,21 @@ def gravar_clima(conn, data, equipe_id, clima, corrigir=False):
 def enviar_dia(conn, equipe_id, pdf_b64, croqui_b64, por, planilha_b64=None, nomes=None, clima=None, hoje=None):
     """A NS do dia enviada pela equipe (ou em nome dela): lê, recusa o que não é desta obra, o PDF sem texto e a data
     futura, guarda os arquivos e a NS, casa os segmentos e lança sozinho o que é inequívoco (registrar_dia)."""
-    if not equipe_id or not _one(conn, "SELECT 1 FROM equipes WHERE id=?", equipe_id):
-        raise RegraViolada("Escolha a equipe da nota do dia.")
+    S.exigir_equipe(conn, equipe_id)
     nomes = nomes or {}
-    pdf, planilha, ns, principal = _ler_arquivos(conn, pdf_b64, planilha_b64, hoje)
+    pdf, planilha, ns = _ler_arquivos(conn, pdf_b64, planilha_b64, hoje)
     if not ns["resultado"]["aceita"]:
         raise RegraViolada("NS recusada: " + "; ".join(ns["resultado"]["motivos"][:4]))
     cab = ns["cabecalho"]
-    por_arquivo, mesma = _ja_registrada(conn, ns, "EXECUCAO", hashlib.sha256(principal).hexdigest(), equipe_id)
+    por_arquivo, mesma = _ja_registrada(conn, ns, "EXECUCAO", hashlib.sha256(pdf).hexdigest(), equipe_id)
+    # D-213: o mesmo PDF recebido no fluxo antigo pode agora registrar execução.
+    origem_servico = por_arquivo if por_arquivo and por_arquivo["tipo"] == "SERVICO" else None
+    if origem_servico:
+        vinculo = _one(conn, """SELECT n.id FROM ns_execucoes_origem o JOIN notas_servico n ON n.id=o.ns_execucao_id
+                                WHERE o.ns_servico_id=? AND n.status='REGISTRADA'""", origem_servico["id"])
+        if vinculo:
+            raise RegraViolada("A execução desta nota já foi registrada. Consulte o envio existente antes de reenviar.")
+        por_arquivo = None
     if por_arquivo:
         raise RegraViolada(f"Esta NS já foi enviada: NS {por_arquivo['numero']} ({TIPOS.get(por_arquivo['tipo'])}"
                            f"{', equipe ' + por_arquivo['equipe_id'] if por_arquivo['equipe_id'] else ''}, {_data_br(por_arquivo['data'])}).")
@@ -1271,9 +1284,9 @@ def enviar_dia(conn, equipe_id, pdf_b64, croqui_b64, por, planilha_b64=None, nom
     ns["avisos_croqui"] = _avisos_croqui(croqui_b64, ns)
     with transacao(conn):
         _clima_do_dia(conn, cab["data"], equipe_id, clima)
-        planilha_id = _guardar(conn, "NS_PLANILHA", planilha, nomes.get("planilha"), por) if planilha else None
-        pdf_id = _guardar(conn, "NS_PDF", pdf, nomes.get("pdf"), por) if pdf else planilha_id   # sem PDF: a planilha
+        pdf_id = _guardar(conn, "NS_PDF", pdf, nomes.get("pdf"), por)
         croqui_id = _croqui(conn, croqui_b64, nomes.get("croqui"), por) if croqui_b64 else None
+        planilha_id = _guardar(conn, "NS_PLANILHA", planilha, nomes.get("planilha"), por) if planilha else None
         if mesma:
             _trocar_arquivo(conn, mesma, {"pdf_id": pdf_id, **({"croqui_id": croqui_id, "leitura": _leitura_com_croqui(
                 mesma["leitura"], ns["avisos_croqui"])} if croqui_id else {}), **({"planilha_id": planilha_id} if planilha_id else {})}, por)
@@ -1287,7 +1300,53 @@ def enviar_dia(conn, equipe_id, pdf_b64, croqui_b64, por, planilha_b64=None, nom
         for s in segs:
             _inserir_segmento(conn, ns_id, s, por)
         lancamento = registrar_dia(conn, ns_id, por)
+        if origem_servico:
+            _vincular_execucao(conn, origem_servico["id"], ns_id, por)
     return dict(resumo_dia(conn, ns_id, lancamento), arquivo_trocado=False)
+
+
+def _vincular_execucao(conn, origem_id, execucao_id, por):
+    conn.execute("""INSERT INTO ns_execucoes_origem VALUES(?,?,?,?) ON CONFLICT(ns_servico_id) DO UPDATE
+                    SET ns_execucao_id=excluded.ns_execucao_id,registrada_em=excluded.registrada_em,registrada_por=excluded.registrada_por""",
+                 (origem_id, execucao_id, _agora(), por))
+
+
+def executar_recebida(conn, ns_id, equipe_id, clima, por, hoje=None):
+    """Usa os anexos já recebidos como SERVICO para registrar execução sem reenvio nem duplicar intervalos.
+    Equipe e clima são indicados pela engenharia. O original e suas conferências permanecem intactos."""
+    with transacao(conn):
+        origem = _ns(conn, int(ns_id))
+        if origem['tipo'] != 'SERVICO' or origem['status'] != 'REGISTRADA':
+            raise RegraViolada('Escolha uma nota de serviço recebida e vigente para registrar a execução.')
+        atual = _one(conn, """SELECT n.* FROM ns_execucoes_origem o JOIN notas_servico n ON n.id=o.ns_execucao_id
+                              WHERE o.ns_servico_id=? AND n.status='REGISTRADA'""", origem['id'])
+        if atual:
+            if equipe_id and atual['equipe_id'] != equipe_id:
+                raise RegraViolada(f"A execução desta nota já foi registrada para a equipe {atual['equipe_id']}. Não é transferida ao reenviar.")
+            return dict(resumo_dia(conn, atual['id']), origem_servico_id=origem['id'], ja_registrada=True)
+        S.exigir_equipe(conn, equipe_id)
+        existente = _one(conn, """SELECT id FROM notas_servico WHERE tipo='EXECUCAO' AND status='REGISTRADA'
+            AND contrato=? AND numero=? AND data=? AND equipe_id=? AND impressao=?""",
+            origem['contrato'], origem['numero'], origem['data'], equipe_id, origem['impressao'])
+        if existente:
+            resultado = resumo_dia(conn, existente['id'])
+        else:
+            anexos, nomes = {}, {}
+            base = os.path.realpath(C.documento_dir(conn))
+            for qual in ('pdf','croqui','planilha'):
+                if not origem.get(qual+'_id'):
+                    anexos[qual] = None
+                    continue
+                _, doc, nome = arquivo(conn, origem['id'], qual)
+                caminho = os.path.realpath(os.path.join(base,doc['arquivo']))
+                if os.path.commonpath([base,caminho]) != base or not os.path.isfile(caminho):
+                    raise RegraViolada(f'O arquivo {qual} desta nota não está disponível. Reenvie a nota com os anexos.')
+                with open(caminho,'rb') as arq:
+                    anexos[qual] = base64.b64encode(arq.read()).decode()
+                nomes[qual] = nome
+            resultado = enviar_dia(conn,equipe_id,anexos['pdf'],anexos['croqui'],por,anexos['planilha'],nomes,clima,hoje)
+        _vincular_execucao(conn, origem['id'], resultado['id'], por)
+        return dict(resultado,origem_servico_id=origem['id'])
 
 
 def _na_fila(s):

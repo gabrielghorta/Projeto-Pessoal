@@ -31,7 +31,7 @@ CFG = I.carregar_config()
 TEM_DADOS = all(I.caminho(CFG, k) for k in ("redes", "conexoes", "evidencias", "bm", "reajuste"))
 ADMIN = {"MC_ADMIN_LOGIN": "Gabriel Horta", "MC_ADMIN_NOME": "Gabriel", "MC_ADMIN_SENHA": "senha-forte-da-nuvem"}
 LOGIN = {"login": "gabriel.horta", "senha": "senha-forte-da-nuvem"}
-GLOBAIS = ("CONN", "DB_PATH", "DIR_FOTOS", "DEMONSTRACAO", "NUVEM", "COOKIE_SEGURO")
+GLOBAIS = ("CONN", "DB_PATH", "DIR_FOTOS", "DEMONSTRACAO", "NUVEM", "COOKIE_SEGURO", "BANCO_ID")
 
 
 @unittest.skipUnless(TEM_DADOS, "planilhas oficiais ausentes em planilhas/")
@@ -101,7 +101,7 @@ class TestNuvem(unittest.TestCase):
         self.assertEqual(self.info["db"], os.path.join(self.dados, "dados_demo", "obra.db"))
         self.assertEqual((self.info["administrador_criado"], self.info["configurado"]), ("gabriel.horta", True))
         self.assertEqual(self.q("SELECT login FROM usuarios WHERE ativo=1 AND perfil='ADMINISTRACAO'"), [("gabriel.horta",)])
-        self.assertEqual(self.q("SELECT COUNT(*) FROM usuarios WHERE ativo=0 AND login LIKE '%.demo'"), [(8,)])
+        self.assertEqual(self.q("SELECT COUNT(*) FROM usuarios WHERE ativo=0 AND login LIKE '%.demo'"), [(len(__import__('demo').USUARIOS),)])
         self.assertEqual(self.q("SELECT COUNT(*) FROM trechos WHERE vigente=1"), [(1436,)])
         self.assertEqual(self.q("SELECT rota, status FROM auditoria WHERE metodo='NUVEM'"), [("/nuvem/administrador", 200)])
         with mock.patch.dict(os.environ, dict(ADMIN, MC_ADMIN_LOGIN="outro.admin")):   # reinício: nada muda
@@ -130,6 +130,7 @@ class TestNuvem(unittest.TestCase):
         self.assertEqual(self.q("SELECT origem FROM sessoes ORDER BY rowid DESC LIMIT 1"), [("200.1.2.3",)])
         st, _, r = self.pedir("GET", "/api/sessao", cookie=token)
         self.assertEqual((st, json.loads(r)["demonstracao"]), (200, True))
+        self.assertEqual(json.loads(r)["banco"], server.identidade_banco(server.CONN, True))   # a tela limpa o navegador se mudar
         st, _, r = self.pedir("GET", "/api/resumo", cookie=token)
         self.assertEqual((st, json.loads(r)["trechos"]), (200, 1436))
         nova = {"acao": "criar", "login": "maria.souza", "nome": "Maria", "perfil": "ENGENHARIA", "senha": "senha-da-maria-1"}
@@ -207,6 +208,46 @@ class TestNuvem(unittest.TestCase):
         finally:
             shutil.rmtree(outra, ignore_errors=True)
 
+    def test_planilha_nova_no_repositorio_reimporta_a_demonstracao_ao_subir(self):
+        # D-203: o BM com a identificação revisada tem outro SHA-256; o banco que importou o anterior se atualiza ao subir
+        outra = tempfile.mkdtemp(prefix="nuvem_planilha_")
+        try:
+            shutil.copytree(os.path.join(self.dados, "dados_demo"), os.path.join(outra, "dados_demo"),
+                            ignore=shutil.ignore_patterns("logs", "SERVIDOR_ATIVO.json"))
+            db = os.path.join(outra, "dados_demo", "obra.db")
+            marca = os.path.join(outra, "dados_demo", nuvem.TENTADAS)
+            c = S.conectar(db)
+            with S.transacao(c):
+                c.execute("UPDATE fontes_arquivo SET sha256=? WHERE chave='bm'", ("0" * 64,))
+                c.execute("UPDATE bm_itens SET atributos=json_set(atributos,'$.descricao_resumida','TUBO ') WHERE item='5.14.3'")
+            c.close()
+            desc = lambda: self.q_em(db, "SELECT json_extract(atributos,'$.descricao_resumida') FROM bm_itens "
+                                         "WHERE planilha='JUNTADA' AND item='5.14.3'")
+            info = nuvem.preparar(outra, migrar=False)                # pelo console: só avisa
+            self.assertEqual((info["planilhas_novas"], info["reimportada"], desc()), (["bm"], None, [("TUBO ",)]))
+            with mock.patch("importar.aplicar", side_effect=RuntimeError("conferência reprovada")):
+                info = nuvem.preparar(outra)                          # reprovada: abre com o banco como estava
+            self.assertEqual((info["reimportada"], desc()), (None, [("TUBO ",)]))
+            self.assertTrue(os.path.exists(marca))
+            with mock.patch("importar.aplicar") as ap:                # os mesmos arquivos não são tentados de novo
+                nuvem.preparar(outra)
+            ap.assert_not_called()
+            os.remove(marca)
+            info = nuvem.preparar(outra)                              # o próprio servidor, ao subir
+            self.assertEqual((info["reimportada"], info["planilhas_novas"]), ("CONCLUIDA", []))
+            self.assertTrue(desc()[0][0].startswith("PORTÃO PARA VEÍCULOS"))
+            self.assertIsNone(nuvem.preparar(outra)["reimportada"])   # depois, nada a fazer
+        finally:
+            shutil.rmtree(outra, ignore_errors=True)
+
+    @staticmethod
+    def q_em(db, sql, *a):
+        c = S.conectar(db)
+        try:
+            return [tuple(r) for r in c.execute(sql, a)]
+        finally:
+            c.close()
+
     def test_sem_administrador_a_hospedagem_nao_sobe(self):
         outra = tempfile.mkdtemp(prefix="nuvem_vazia_")
         try:
@@ -235,3 +276,24 @@ class TestServidorSoNaNuvemEscutaNaRede(unittest.TestCase):
 if __name__ == "__main__":
     logging.disable(logging.CRITICAL)
     unittest.main()
+
+
+class TestIdentidadeBanco(unittest.TestCase):
+    """A tela apaga rascunhos guardados no navegador quando a identidade muda: demonstração → oficial, ou banco recriado."""
+
+    def banco(self, iniciada_em):
+        import sqlite3
+        c = sqlite3.connect(":memory:")
+        c.execute("CREATE TABLE importacoes (id INTEGER PRIMARY KEY, iniciada_em TEXT, status TEXT)")
+        if iniciada_em:
+            c.execute("INSERT INTO importacoes (iniciada_em, status) VALUES (?, 'CONCLUIDA')", (iniciada_em,))
+            c.execute("INSERT INTO importacoes (iniciada_em, status) VALUES ('2027-01-01T00:00:00', 'CONCLUIDA')")
+        return c
+
+    def test_muda_com_o_banco_e_fica_igual_no_mesmo_banco(self):
+        a = self.banco("2026-11-18T09:00:00")
+        self.assertEqual(server.identidade_banco(a, False), server.identidade_banco(a, False))   # reinício: igual
+        self.assertNotEqual(server.identidade_banco(a, True), server.identidade_banco(a, False))  # demo × oficial
+        recriado = self.banco("2026-11-20T10:00:00")
+        self.assertNotEqual(server.identidade_banco(a, False), server.identidade_banco(recriado, False))
+        self.assertRegex(server.identidade_banco(self.banco(None), False), r"^[0-9a-f]{16}$")      # banco sem importação

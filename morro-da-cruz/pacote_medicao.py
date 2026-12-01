@@ -27,6 +27,7 @@ import zipfile
 from collections import defaultdict
 from datetime import date, timedelta
 
+import compras as C
 import drive
 import importacao as I
 import regras as R
@@ -84,12 +85,19 @@ def _vertical(conn):
 def quantidades(conn, med):
     """{número da medição: {chave do vertical: quantidade}} do mesmo tipo, até esta (PROPOSTO; item congelado se fechada)."""
     q = defaultdict(lambda: defaultdict(float))
+    import fiscalizacao as F
+    aceites = {}
     for r in conn.execute(
-            """SELECT m.numero, COALESCE(l.item_congelado, b.item) item, l.quantidade
+            """SELECT m.numero,l.id,l.medicao_id, COALESCE(l.item_congelado, b.item) item, l.quantidade
                FROM medicao_lancamentos l JOIN medicoes m ON m.id=l.medicao_id JOIN bm_itens b ON b.id=l.bm_item_id
                WHERE l.status='PROPOSTO' AND m.tipo=? AND m.numero<=? AND b.planilha='VERTICAL'""",
             (med["tipo"], med["numero"])):
-        q[r["numero"]][r["item"]] += r["quantidade"]
+        if r["medicao_id"] not in aceites:
+            aceites[r["medicao_id"]] = F.efetivas(conn, r["medicao_id"])
+        aceitas = aceites[r["medicao_id"]]
+        qtd = r["quantidade"] if aceitas is None else aceitas.get(r["id"], 0)
+        if qtd:
+            q[r["numero"]][r["item"]] += qtd
     return q
 
 
@@ -131,9 +139,10 @@ def totais(conn, q_mes, vert=None):
 
 def _alvo_info(conn, tipo, aid):
     if tipo == "APROPRIACAO":
-        a = _one(conn, "SELECT local_texto, o_que_foi_feito FROM apropriacoes WHERE id=?", aid) or {}
+        a = _one(conn, "SELECT local_texto, o_que_foi_feito, memoria_calculo, calculo_json, justificativa, quantidade FROM apropriacoes WHERE id=?", aid) or {}
         return {"nome": f"APROPRIAÇÃO Nº {aid}", "projeto": None, "ref": " · ".join(x for x in (a.get("local_texto"),
-                                                                                              a.get("o_que_foi_feito")) if x)}
+                       a.get("o_que_foi_feito")) if x), "memoria": a.get("memoria_calculo"), "apropriado": a.get("quantidade"),
+                "calculo": a.get("calculo_json"), "descricao": a.get("o_que_foi_feito"), "justificativa": a.get("justificativa")}
     try:
         a = S.alvo(conn, tipo, aid)
     except RegraViolada:
@@ -147,11 +156,15 @@ def _alvo_info(conn, tipo, aid):
 def _linhas_memorial(conn, medicao_id, item, unidade):
     """Uma linha por lançamento PROPOSTO do item: trecho inteiro em metro sai em estacas (20 m) da estaca 0 ao fim."""
     out = []
+    import fiscalizacao as F
+    aceitas = F.efetivas(conn, medicao_id)
     for l in conn.execute(
             """SELECT l.id, l.alvo_tipo, l.alvo_id, l.quantidade FROM medicao_lancamentos l JOIN bm_itens b ON b.id=l.bm_item_id
                WHERE l.medicao_id=? AND l.status='PROPOSTO' AND b.item=? ORDER BY l.id""", (medicao_id, item)):
+        q = l["quantidade"] if aceitas is None else aceitas.get(l["id"], 0)
+        if not q:
+            continue
         info = _alvo_info(conn, l["alvo_tipo"], l["alvo_id"]) if l["alvo_id"] else {"nome": None, "projeto": None, "ref": None}
-        q = l["quantidade"]
         lin = {"lancamento_id": l["id"], "nomenclatura": info["nome"], "projeto": info["projeto"], "ref": info["ref"],
                "quantidade": q, "estacas": None}
         ext = info.get("extensao")
@@ -160,7 +173,38 @@ def _linhas_memorial(conn, medicao_id, item, unidade):
             lin["estacas"] = (0, 0.0, est, round(q - est * ESTACA_M, 4))   # 4 casas, como a quantidade do lançamento
         elif ext and l["alvo_tipo"] == "TRECHO":
             lin["ref"] = " · ".join(x for x in (info["ref"], f"L = {ext:.2f} m".replace(".", ",")) if x)
-        out.append(lin)
+        if l["alvo_tipo"] == "APROPRIACAO" and info.get("calculo"):
+            import memoria_calculo as MC
+            calculo = MC.ler(info["calculo"])
+            dim = MC.DIMENSOES[calculo["unidade"]]
+            for parte in calculo["parcelas"]:
+                out.append(dict(lin, ref=MC.referencia(parte, l["alvo_id"]), quantidade=parte["quantidade"],
+                    medidas={"dim": dim, "comprimento": parte["comprimento_m"],
+                             "largura": float(MC.medida(parte["largura"])[0]) if dim > 1 else None,
+                             "profundidade": float(MC.medida(parte["profundidade"])[0]) if dim > 2 else None,
+                             "repeticoes": parte["repeticoes"]},
+                    justificativa_auto=(info.get("justificativa") or "").strip() or
+                        ((info.get("descricao") or "") + ". " + MC.resumo_parte(parte, unidade)).upper()))
+            diferenca = sum(p["quantidade"] for p in calculo["parcelas"]) - q
+            if abs(diferenca) > 1e-9:
+                if q < l["quantidade"]:
+                    ref = "PARCELA FORA DESTA MEDIÇÃO (aceite parcial da fiscalização)"
+                elif abs(calculo["quantidade"] - q) < 0.00005:
+                    ref = "ARREDONDAMENTO DA QUANTIDADE (4 CASAS)"
+                else:
+                    ref = "PARCELA FORA DESTA MEDIÇÃO (saldo do contrato)"
+                out.append(dict(lin, ref=ref, quantidade=-diferenca,
+                                ajuste=True))
+        else:
+            if l["alvo_tipo"] == "APROPRIACAO":
+                # Legado sem medidas: preserva o total, sem reconstruir dimensões nem cortar a conta.
+                lin["ref"] = (info.get("descricao") or info.get("ref") or "Apropriação direta")[:64]
+                lin["sem_medidas"] = R.normalizar_unidade(unidade) in ("M", "M2", "M3")
+                if lin["sem_medidas"]:
+                    lin["ref"] = "TOTAL REGISTRADO SEM DIMENSÕES – VER APROPRIAÇÃO"
+                lin["justificativa_auto"] = ((info.get("descricao") or "Apropriação direta") + ". " +
+                                            (info.get("memoria") or f"{R.fmt_num(q,4)} {unidade}")).upper()
+            out.append(lin)
     return out
 
 
@@ -173,6 +217,27 @@ def _candidatas(conn, alvos):
     return fotos
 
 
+def _candidatas_apropriacao(conn, ap_ids):
+    """As imagens anexadas às apropriações diretas do item (as evidências da gaveta 5), como candidatas da galeria (D-206).
+    O id é o do documento com sinal negativo, para não se confundir com o das fotos dos trechos e nós. PDF não entra:
+    a galeria é de imagens."""
+    out = []
+    for aid in ap_ids:
+        ap = _one(conn, "SELECT id, data FROM apropriacoes WHERE id=?", int(aid))
+        if not ap:
+            continue
+        for d in _rows(conn.execute("""SELECT d.id, d.arquivo, d.mime, d.enviado_em FROM apropriacao_documentos x
+                                       JOIN documentos d ON d.id=x.documento_id WHERE x.apropriacao_id=? ORDER BY d.id""",
+                                    (ap["id"],))):
+            if not str(d["mime"] or "").startswith("image/"):
+                continue
+            out.append({"id": -d["id"], "alvo_tipo": "APROPRIACAO", "alvo_id": str(ap["id"]), "categoria": "APROPRIAÇÃO",
+                        "arquivo": d["arquivo"], "documento_id": d["id"], "data_hora": d["enviado_em"],
+                        "url": f"/api/apropriacao/arquivo?doc={d['id']}", "alvo": f"Apropriação nº {ap['id']}",
+                        "carimbo": f"APROPRIAÇÃO Nº {ap['id']} · {_br(ap['data'])}"})
+    return out
+
+
 def _escolhas(conn, medicao_id):
     return {r["item"]: r for r in _rows(conn.execute("SELECT * FROM medicao_folhas WHERE medicao_id=?", (medicao_id,)))}
 
@@ -181,6 +246,8 @@ def folhas(conn, medicao_id):
     """As folhas da nª MC: itens com quantidade proposta na medição, na ordem do BM vertical, com as fotos (escolhidas
     ou sugeridas), a justificativa, o acumulado e a marca de aditivo pendente (acima de 100 % do contrato)."""
     med = _medicao(conn, medicao_id)
+    import fiscalizacao as F
+    aceitas = F.efetivas(conn, medicao_id)
     vert = _vertical(conn)
     q = quantidades(conn, med)
     esc = _escolhas(conn, medicao_id)
@@ -193,10 +260,13 @@ def folhas(conn, medicao_id):
         if k == CHAVE_ADM or k not in vert or abs(q[med["numero"]][k]) < 1e-12:
             continue
         b = vert[k]
-        alvos = [(r[0], r[1]) for r in conn.execute(
-            """SELECT DISTINCT l.alvo_tipo, l.alvo_id FROM medicao_lancamentos l WHERE l.medicao_id=? AND l.status='PROPOSTO'
-               AND l.bm_item_id=? AND l.alvo_tipo IN ('TRECHO','ATIVIDADE')""", (medicao_id, b["id"]))]
-        cand = _candidatas(conn, alvos)
+        origens = [dict(r) for r in conn.execute("SELECT id,alvo_tipo,alvo_id FROM medicao_lancamentos "
+                   "WHERE medicao_id=? AND status='PROPOSTO' AND bm_item_id=?", (medicao_id, b["id"]))
+                   if aceitas is None or aceitas.get(r["id"], 0)>0]
+        alvos = list({(r["alvo_tipo"],r["alvo_id"]) for r in origens if r["alvo_tipo"] in ("TRECHO","ATIVIDADE")})
+        aps = list({r["alvo_id"] for r in origens if r["alvo_tipo"] == "APROPRIACAO"})
+        cand = _candidatas(conn, alvos) + _candidatas_apropriacao(conn, aps)
+        cand.sort(key=lambda f: (f["data_hora"] or "", f["id"]), reverse=True)
         e = esc.get(k) or {}
         ids_validos = {f["id"] for f in cand}
         if e.get("fotos") is not None:
@@ -340,7 +410,7 @@ def salvar_folha(conn, medicao_id, item, por, fotos=None, justificativa=None):
         validas = {f["id"] for f in fl[item]["candidatas"]}
         fora = [i for i in fotos if i not in validas]
         if fora:
-            raise RegraViolada(f"Foto(s) {fora} não são dos trechos e nós deste item ou não são válidas.")
+            raise RegraViolada(f"Foto(s) {fora} não são dos trechos, nós ou apropriações deste item, ou não são válidas.")
         if len(fotos) > FOTOS_POR_FOLHA:
             raise RegraViolada(f"A galeria tem {FOTOS_POR_FOLHA} lugares: escolha no máximo {FOTOS_POR_FOLHA} fotos.")
         if len(set(fotos)) != len(fotos):
@@ -402,7 +472,14 @@ def imagem_galeria(dados, carimbo, lado=820):
 
 
 def _bytes_foto(conn, foto, dir_fotos):
-    """O original da foto ou, se ele ficou só no Drive, a miniatura guardada no servidor."""
+    """O original da foto ou, se ele ficou só no Drive, a miniatura guardada no servidor. A evidência da apropriação
+    direta vem da pasta dos documentos."""
+    if foto.get("documento_id"):
+        p = os.path.join(C.documento_dir(conn), foto["arquivo"])
+        if os.path.isfile(p):
+            with open(p, "rb") as f:
+                return f.read()
+        return None
     for rel in (foto["arquivo"], drive.miniatura_de(conn, foto["arquivo"])):
         if rel and os.path.isfile(os.path.join(dir_fotos, rel)):
             with open(os.path.join(dir_fotos, rel), "rb") as f:
@@ -466,6 +543,9 @@ def gerar(conn, medicao_id, dir_fotos=None, modelo=None):
         for nome, _ in p.abas():
             p.aba(nome).cabecalho(f"{MARCA} · {n}ª MEDIÇÃO")
         _aba_avisos(p, r, hoje)
+    import fiscalizacao as F
+    if F.ativo(conn, medicao_id):
+        _aba_fora_do_aceite(p, F.fora_do_aceite(conn, medicao_id))
     p.renomear_aba(MC, aba_mc)
     p.recalcular_ao_abrir()
     p.por_texto("docProps/app.xml", '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>\n<Properties xmlns='
@@ -497,7 +577,7 @@ def _memoria(p, conn, r, aba_mc, n, cq, ct, teste, num, ano, dir_fotos):
         pedacos = [f["linhas"][i:i + LINHAS_MEMORIAL] for i in range(0, max(len(f["linhas"]), 1), LINHAS_MEMORIAL)]
         for i, ped in enumerate(pedacos):
             paginas.append((f, ped, i))
-    mesclas, quebras, fotos_pos = [], [], []
+    mesclas, quebras, fotos_pos, cab_dimensionais = [], [], [], []
     for k, (f, ped, cont) in enumerate(paginas):
         r0 = 1 + FOLHA * k
         d = r0 - 1
@@ -506,12 +586,16 @@ def _memoria(p, conn, r, aba_mc, n, cq, ct, teste, num, ano, dir_fotos):
         _cabecalho_folha(aba, r0, k + 1, cq(n), teste, num, ano)
         aba.texto(f"C{r0 + 6}", f["item"])
         just = (f["justificativa"] or "").strip()
+        if not just:
+            just = "\n".join(dict.fromkeys(l["justificativa_auto"] for l in f["linhas"] if l.get("justificativa_auto")))
         if f["excede"]:
             just = "ADITIVO PENDENTE — acumulado acima do contrato." + (f"\n{just}" if just else "")
         if cont:
             just = f"CONTINUAÇÃO DA FOLHA {k + 1 - cont:03d}." + (f"\n{just}" if just else "")
         if just:
             aba.texto(f"X{r0 + 8}", just)
+        if _titulos_dimensionais(p, aba, r0, f):
+            cab_dimensionais.append(r0 + MEMORIAL - 1)
         for i in range(LINHAS_MEMORIAL):           # sem encadear estacas: cada trecho começa na estaca 0
             lin = r0 + MEMORIAL + i
             aba.vazia(f"I{lin}")
@@ -528,7 +612,29 @@ def _memoria(p, conn, r, aba_mc, n, cq, ct, teste, num, ano, dir_fotos):
                 for col, v in zip("IJKL", l["estacas"]):
                     aba.numero(f"{col}{lin}", v)
                 aba.numero(f"U{lin}", 1)
+            elif l.get("medidas"):
+                m = l["medidas"]
+                for c in "IJKL":
+                    aba.vazia(f"{c}{lin}")
+                if m["dim"] == 3:
+                    aba.numero(f"I{lin}", m["comprimento"])
+                    aba.numero(f"J{lin}", m["largura"])
+                    aba.formula(f"T{lin}", f"I{lin}*J{lin}")
+                    aba.numero(f"U{lin}", m["profundidade"])
+                else:
+                    aba.numero(f"T{lin}", m["comprimento"])
+                    aba.numero(f"U{lin}", m["largura"] if m["dim"] == 2 else m["repeticoes"])
+                if m["dim"] > 1 and m["repeticoes"] != 1:
+                    aba.numero(f"K{lin}", m["repeticoes"])
+                    aba.formula(f"W{lin}", f"T{lin}*U{lin}*K{lin}")
+                else:
+                    aba.formula(f"W{lin}", f'IF(OR(T{lin}="",U{lin}=""),0,T{lin}*U{lin})')
+            elif l.get("sem_medidas"):
+                aba.vazia(f"T{lin}")
+                aba.vazia(f"U{lin}")
+                aba.numero(f"W{lin}", l["quantidade"])
             else:
+                aba.vazia(f"T{lin}")
                 aba.numero(f"U{lin}", l["quantidade"])
                 aba.formula(f"W{lin}", f'IF(U{lin}="",0,U{lin})')
         if not cont:
@@ -548,6 +654,8 @@ def _memoria(p, conn, r, aba_mc, n, cq, ct, teste, num, ano, dir_fotos):
     ultima = r0 + FOLHA - 1
     padrao = re.search(r'defaultRowHeight="([\d.]+)"', modelo.antes)
     aba.fixar_alturas(1, ultima, padrao.group(1) if padrao else "14.25")
+    for lin in cab_dimensionais:
+        aba.fixar_alturas(lin, lin, "28.5")  # dois títulos dimensionais legíveis, sem invadir a coluna vizinha
     aba.por_mesclagens(mesclas)
     aba.quebras_de_pagina(quebras[:-1])
     p.nome_definido("_xlnm.Print_Area", [a for a, _ in p.abas()].index(MC), f"'{aba_mc}'!$B$1:$X${ultima}")
@@ -560,6 +668,55 @@ def _memoria(p, conn, r, aba_mc, n, cq, ct, teste, num, ano, dir_fotos):
     _desenhos(p, conn, parte, modelo, len(paginas) + 1, fotos_pos, dir_fotos)
     r["linha_adm"] = r0 + 6
     return ultima
+
+
+def _estilo_cab_dimensional(p, celula):
+    """Clona só o estilo do cabeçalho; preserva os estilos e desenhos originais do BM."""
+    cache = getattr(p, "_cab_dim_estilos", {})
+    antigo = celula.atr.get("s", "0")
+    if antigo not in cache:
+        xml = p.texto("xl/styles.xml")
+        bloco = re.search(r'<cellXfs\b[^>]*>(.*?)</cellXfs>', xml, re.S)
+        estilos = re.findall(r'<xf\b[^>]*(?:/>|>.*?</xf>)', bloco[1], re.S)
+        novo = estilos[int(antigo)]
+        alinhamento = '<alignment horizontal="center" vertical="center" wrapText="1"/>'
+        if "<alignment" in novo:
+            novo = re.sub(r'<alignment\b[^>]*/>', alinhamento, novo)
+        elif novo.endswith("/>"):
+            novo = novo[:-2] + ">" + alinhamento + "</xf>"
+        else:
+            pos = novo.find("<protection") if "<protection" in novo else novo.rfind("</xf>")
+            novo = novo[:pos] + alinhamento + novo[pos:]
+        novo = re.sub(r' applyAlignment="[^"]*"', '', novo).replace('<xf ', '<xf applyAlignment="1" ', 1)
+        conteudo = re.sub(r'count="\d+"', f'count="{len(estilos)+1}"', bloco[0], count=1)
+        conteudo = conteudo.replace("</cellXfs>", novo+"</cellXfs>")
+        p.por_texto("xl/styles.xml", xml[:bloco.start()]+conteudo+xml[bloco.end():])
+        cache[antigo] = str(len(estilos))
+        p._cab_dim_estilos = cache
+    celula.atr["s"] = cache[antigo]
+
+
+def _titulos_dimensionais(p, aba, r0, folha):
+    linhas = folha["linhas"]
+    medidas = [l["medidas"] for l in linhas if l.get("medidas")]
+    if not medidas:
+        return
+    dim = medidas[0]["dim"]
+    if dim == 1 and any(l["estacas"] for l in linhas):
+        return  # assentamento com estacas conserva o cabeçalho do modelo
+    cab = r0 + MEMORIAL - 1
+    for c in "IJKL":
+        aba.vazia(f"{c}{cab}")
+    aba.texto(f"T{cab}", "ÁREA (M²)" if dim == 3 else "COMPRIMENTO (M)")
+    aba.texto(f"U{cab}", {1: "VEZES", 2: "ALTURA/LARGURA (M)", 3: "ESPESSURA (M)"}[dim])
+    if dim == 3:
+        aba.texto(f"I{cab}", "COMPRIMENTO (M)")
+        aba.texto(f"J{cab}", "LARGURA (M)")
+    if dim > 1 and any(m["repeticoes"] != 1 for m in medidas):
+        aba.texto(f"K{cab}", "VEZES")
+    for col in ("T", "U", *(("I", "J") if dim == 3 else ())):
+        _estilo_cab_dimensional(p, aba.celula(f"{col}{cab}"))
+    return True
 
 
 def _cabecalho_folha(aba, r0, numero, col_mes, teste, num, ano):
@@ -728,6 +885,31 @@ def _reajuste_preencher(p, n, teste):
         aba.numero(f"E{lin}", 0)
         aba.numero(f"F{lin}", 0)
         aba.texto(f"I{lin}", "NÃO PEDIDO NESTA MEDIÇÃO (R$ 0,00)")
+
+
+def _aba_fora_do_aceite(p, linhas):
+    """Lista separada, sem alimentar fórmulas de faturamento ou alterar o modelo do BM."""
+    titulos = ["Lançamento", "Item BM", "Alvo", "Situação", "Quantidade fora", "Unidade", "Motivo"]
+    rows = [titulos] + [[l["id"], l["item"], l["alvo_nome"], l["situacao"], l["quantidade_fora"], l["unidade"],
+                         l["motivo_fora"]] for l in linhas]
+    def celula(ref, valor):
+        if isinstance(valor, (int, float)):
+            return f'<c r="{ref}"><v>{valor}</v></c>'
+        texto = X.escape(str(valor or ""))
+        return f'<c r="{ref}" t="inlineStr"><is><t xml:space="preserve">{texto}</t></is></c>'
+    corpo = "".join(f'<row r="{i}">' + "".join(celula(f"{X.get_column_letter(j)}{i}", v)
+                    for j, v in enumerate(row, 1)) + "</row>" for i, row in enumerate(rows, 1))
+    xml = ('<?xml version="1.0" encoding="UTF-8"?><worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+           '<cols><col min="1" max="2" width="18" customWidth="1"/><col min="3" max="3" width="40" customWidth="1"/>'
+           '<col min="4" max="6" width="20" customWidth="1"/><col min="7" max="7" width="85" customWidth="1"/></cols>'
+           f'<sheetData>{corpo}</sheetData></worksheet>')
+    nums = [int(x) for x in re.findall(r"xl/worksheets/sheet(\d+)\.xml", " ".join(p.partes))]
+    parte = f"xl/worksheets/sheet{max(nums)+1}.xml"
+    p.por_texto(parte, xml, "application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml")
+    rid = p.relacionar("xl/workbook.xml", "worksheet", parte)
+    wb = p.texto("xl/workbook.xml")
+    sid = max(int(x) for x in re.findall(r'sheetId="(\d+)"', wb))+1
+    p.por_texto("xl/workbook.xml", wb.replace("</sheets>", f'<sheet name="Fora do aceite" sheetId="{sid}" r:id="{rid}"/></sheets>'))
 
 
 def _aba_avisos(p, r, hoje):

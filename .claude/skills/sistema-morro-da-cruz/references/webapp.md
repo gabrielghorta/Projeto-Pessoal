@@ -17,6 +17,17 @@ Conteúdo:
 
 ## O ciclo da obra até a medição (ponta a ponta)
 
+**Equipes manuais (D-212, v24):** as equipes não são as zonas. O cadastro inicia vazio; Engenharia/Administração cria
+as equipes por empresa e designa integrantes antes de operar. Seis iniciais previstas, sem limite futuro. Migração
+retira todas as anteriores de operações novas e preserva as referências históricas. A Programação escolhe a equipe
+explicitamente. O encarregado mantém o vínculo do login e solicita só para frentes programadas/check-in aberto.
+Guia `docs/EQUIPES_CADASTRO_MANUAL.md`; API e validação em `equipes.py`.
+
+**Leitura do Mapa iluminado (D-211, 05/11/2026):** topografia em azul forte, etapas em cores saturadas e traço mais
+largo que o cinza tracejado de não iniciado. Contorno claro (escuro no branco de pronto) em Ruas, satélite e sem
+fundo; mesmo desenho durante o gesto. Paleta única para rede, nós e legenda. Não muda a etapa calculada nem as cores
+DE/programação de Dados da obra. Roteiro: `ferramentas/desempenho/conferir_contraste_iluminado.cjs`.
+
 ```
 planilhas oficiais ─► importação (controles aprovados) ─► banco
         │
@@ -69,7 +80,8 @@ aberta (D-113: os lançamentos esperam em `SEM_MEDICAO_ABERTA` e entram quando a
   `instalar_pythonanywhere.sh` a partir do ramo do site; alternativa Render (pago, `render.yaml`); `nuvem.py` (modo
   nuvem: nada é "o próprio computador"); no Windows, `MorroDaCruz.exe` (PyInstaller, `iniciar.py`) com link temporário
   pelo túnel da Cloudflare (`link.py`). Na nuvem o banco é o de **demonstração** (`dados_demo/`, faixa DEMONSTRAÇÃO)
-  até a aprovação dos controles (D-01); o site migra o esquema sozinho ao recarregar, com backup verificado antes.
+  até existir o oficial (`dados/morro_da_cruz.db`, importado com o CTRL-02 aprovado, D-231; passo a passo em `docs/NUVEM.md` §3); o site migra o esquema sozinho ao recarregar, com backup verificado antes, e reimporta a demonstração quando uma
+  planilha do repositório muda (outro SHA-256, D-203; reprovada, abre como estava e não tenta de novo).
 - **Google Drive** (`drive.py`, v15/v16): fotos sobem para `03_EXECUCAO_DE_CAMPO/01_Fotos_por_Trecho/<Zona>/<trecho>`,
   notas para `04_COMPRAS_E_ALMOXARIFADO/01_Notas_Fiscais/<AAAA-MM>`, NS para
   `03_EXECUCAO_DE_CAMPO/02_Notas_de_Servico/...`, apropriações para `03_Apropriacao_Direta/<AAAA-MM>`, base de custo em
@@ -98,6 +110,7 @@ aberta (D-113: os lançamentos esperam em `SEM_MEDICAO_ABERTA` e entram quando a
 | `pacote_medicao.py` / `xlsx_modelo.py` | Pacote mensal no modelo oficial do BM / edição de .xlsx por dentro (XML) |
 | `exportar.py` | Resumo interno da medição (.xlsx de conferência) |
 | `relatorios.py` / `diario.py` | Relatórios de operação / diário de obra e interferências |
+| `relatorio_mensal.py` / `pdf_simples.py` | Relatório mensal (RM) da medição em PDF, D-207 / gerador de PDF sem dependência (Helvetica condensada, tabelas, figuras vetoriais, sumário) |
 | `mapa_geral.py` | Visão geral do REV02 para o Mapa iluminado (satélite, zonas, traçado) |
 | `imagens.py` | Validação de imagem, miniatura |
 | `documentos.py` / `drive.py` | Documentos oficiais (links do Drive) / ligação com o Drive |
@@ -146,8 +159,8 @@ anulação ou retificação com motivo e autor); o que não tem fonte fica **pen
 - **Simulação por padrão**; `--aplicar` faz trava de manutenção + backup verificado + tudo numa transação. As
   conferências rodam **antes do COMMIT** (controles CTRL-01 aprovados pelo SHA-256 de cada arquivo, totalização do BM
   igual ao rodapé, identidade com histórico). Reprovou → rollback, banco byte a byte igual, relatório em `relatorios/`.
-- **Controles:** `config/controles.json` precisa do bloco `aprovacao` preenchido **pelo responsável** (D-01, ainda
-  pendente). Os testes e a demonstração usam o perfil TESTE.
+- **Controles:** `config/controles.json` precisa do bloco `aprovacao` preenchido **pelo responsável** (D-01,
+  aprovado em 18/11/2026 no CTRL-02, D-231). Os testes e a demonstração usam o perfil TESTE.
 - **Identidade:** trecho `TR-00001` = handle CAD + pontas UTM (o handle sozinho se repete); elemento `EL-0001` = handle
   (provisório pelo número, promovido quando o handle aparece); atividade `AT-0001` = elemento + frente; item
   `IP-000001` = atividade + assinatura técnica completa. **Nunca pelo nº da linha, pela ordem ou só pelo nome.**
@@ -358,7 +371,13 @@ topografia, intervalo sem sobreposição), e a busca continua. Lançar vários a
 
 ## Mapas
 
-**Mapa iluminado** (`web/iluminado.js`, tela Início e Mapa iluminado): satélite das 25 PBs alinhado e cortado nas zonas,
+**Atualização de 04/11/2026 (D-209):** o fundo padrão dos dois mapas passa a ruas contínuas do OpenStreetMap gratuito,
+inclusive fora das zonas. O retângulo e a navegação vêm do viewport 381C4 da prancha 01; canteiro A–F só destaca e
+aproxima. Mantidas as cores, opções e regras abaixo; satélite claro/escuro são alternativas. `web/mapa_fundo.js` e
+`mapa_contexto.py` acrescentam fundo/limites sem redesenhar a rede ou alterar o banco. Detalhes e fontes:
+`morro-da-cruz/docs/MAPA_RUAS_PRANCHA01.md`. Sem internet, a rede continua utilizável, com aviso do fundo.
+
+**Mapa iluminado** (`web/iluminado.js`, tela Início e Mapa iluminado): ruas contínuas por padrão (satélite das 25 PBs como alternativa),
 zonas oficiais e o traçado dos 1.436 trechos, cor só pelo que foi gravado (`regras.etapa_trecho`, D-118):
 
 | Etapa | Cor (clara, D-136) |
@@ -381,7 +400,7 @@ do dia (`equipesDoDia`, `escalarEquipes`), no Mapa iluminado e na Programação;
 o 1º toque na etiqueta aproxima a área e o 2º abre a lista; na Programação, abre o dia da equipe. **Coordenadas reais (D-201):** a ficha do
 trecho (Mapa iluminado, painel da Programação e ficha completa) mostra as duas pontas com o nó, E e N da 06.1 e "abrir no
 mapa"; a do nó, E e N da 06.2 (`coordenadas.py`, `servicos.detalhe` → `coordenadas`). O vetor da PB25 é corrigido na
-tela (`mapa_geral.CORRECAO_VETOR_M`); conferência completa em `docs/MAPA_CONFERENCIA_03-11-2026.md`. Nada sem
+tela (`mapa_geral.CORRECAO_VETOR_M`); conferência completa em `docs/MAPA_CONFERENCIA_03-11-2026.md`. **Continuidade (D-214):** nenhum tubo solto no desenho. Com uma zona em foco, as outras frentes ficam cinza, finas e sem toque (`htmlFora`). As pontas do nó, as JUNTAR e as emendas de prancha se ligam (`mapa_geral._calcular`, `emendar`); ver `docs/MAPA_CONTINUIDADE_05-11-2026.md`. Nada sem
 posição no projeto ganha coordenada (MV-11, VTF-12, VTF-16 na bandeja, D-03).
 
 **Subadutora (D-182):** adutora + redes de 200 mm pra cima (DE 225 e 250) = 132 trechos (~10,5 km), executados pela
@@ -392,7 +411,7 @@ duas frentes. O `frente_id` do banco continua a zona do local.
 **Nós e caixas (D-183):** nó = bola; DF ▼, VTF ▲, VM ■, VRP ◆, MV ⬢, HID ✚ (`TIPOS_NO`). No Mapa iluminado os trechos
 ficam como estavam e os nós/caixas ganham a cor da situação (caixa sempre, nó só de perto; toque abre a ficha).
 
-**Dados da obra (D-186, revoga a planta clara da D-184 e a D-177):** o Mapa iluminado (mesmo fundo escuro de satélite)
+**Dados da obra (D-186, revoga a planta clara da D-184 e a D-177):** o Mapa iluminado (mesmo fundo escolhido)
 com os trechos na cor do diâmetro do projeto, finos (Subadutora mais grossa, MND tracejado) ou, à escolha na legenda, na
 cor da programação; barra **Frentes** (Obra inteira, Zona 01 a 11, Subadutora). Seleção só dentro da zona: na obra
 inteira o toque abre a zona; na zona cada toque soma; **Desselecionar** (modo) tira um a um; **Limpar seleção** zera.
@@ -451,3 +470,71 @@ operação.
 está em UTC (use `relogio`); openpyxl perde desenhos ao salvar (use `xlsx_modelo`); o LibreOffice só recalcula tudo
 sem os valores guardados das fórmulas; fotos de teste precisam ser imagens decodificáveis (`tests/fotos_teste.py`);
 `registrar_foto` recebe base64; o OK interno exige verificação, fotos e clima registrado nos testes.
+
+
+## Nota de serviço unificada (D-213, v25, 05/11/2026)
+
+Notas de serviço › Nota de serviço substitui a escolha NS do dia/Serviço de obra. PDF + croqui, equipe e clima
+registram execução informada; intervalos alimentam mapa e verificação do supervisor. Topografia e Cadastro mantidos.
+`/api/ns/execucao` é o envio; `/api/ns/dia` continua alias. `/api/ns` com SERVICO exige equipe e executa.
+`/api/ns/registrar-execucao` reaproveita anexos de um SERVICO histórico e cria vínculo em `ns_execucoes_origem`.
+Migração só cria tabela; não adivinha fatos. Guia e testes em `docs/NOTAS_DE_SERVICO.md` e `tests/test_ns_unificada.py`.
+
+
+## Campo, memória e Word (D-215 a D-217, v26)
+
+Interferências e chuva substitui Clima do dia. Sem chuva é padrão identificado; relato guarda equipe/data/turno/efeito
+em `ocorrencia_chuvas`, sem apagar ao resolver. NS/apontamento não exigem clima. Apropriação guarda parcelas em
+`calculo_json`, confere o total e leva a memória à MC sem somar a quantidade duas vezes. Extras são opcionais.
+RM em DOCX pela rota existente; `formato=pdf` mantém PDF. stdlib + Pillow, sem Office no servidor.
+Guia `docs/CAMPO_MEMORIA_RM_WORD.md`. A D-214/§31 é reservada ao PR #34.
+
+
+## Revisão da memória e RM Word (D-218, 06/11/2026)
+
+Apropriação: partes com lados individuais ou soma (não ambos), alturas/larguras, espessuras e repetições.
+`memoria_calculo` recalcula tudo; `calculo_json` v2 mantém v1 legível, sem reconstruir dimensões ausentes. Na MC, uma
+linha por parte, números nas colunas e fórmulas na W; saldo fora da medição e arredondamento aparecem explicitamente.
+Extras continuam opcionais. Choveu usa a mesma ocorrência/permissão; lote por check-in inclui devolvidos e não duplica
+a equipe, numa transação. Encarregado não grava lote de outras equipes.
+
+Word: `relatorio_word.py` complementa somente DOCX. Datas brasileiras, logo e campos rotulados, Heading 1/2/3,
+TOC/PAGEREF nativos, propriedades OOXML na ordem e namespaces padrão. Conteúdo das semanas por frente/PB/DN,
+estacas de 20 m e `config/rm_checklists.json`, sem inventar serviço nem aprovação. Canteiro pelo polígono cadastrado
+e apropriações; tubos/efetivo com origem explícita. Falta/atestado e ligações sem data não são inferidos. PDF original
+segue o caminho anterior. Guia `docs/CAMPO_MEMORIA_RM_WORD.md`; teste `test_revisao_pr35.py`.
+
+## Assistente: a IA conversacional (D-219 a D-224, 14/11/2026)
+
+Tela “O que você quer fazer?” (`#assistente`, todo login). `assistente.py` conversa com a Groq (plano gratuito,
+`openai/gpt-oss-20b`, só `urllib`) e oferece ao modelo funções de leitura (`consultar_catalogo`, `consultar_orcamento`,
+`consultar_frentes`, `consultar_pedidos`, `consultar_ajuda`) e de rascunho (`rascunho_pedido`, `rascunho_ocorrencia`,
+`rascunho_apropriacao`, `oferecer_opcoes`, `descartar_rascunho`). **O modelo só interpreta**: o código procura o item
+ou o material, confere a permissão do login, valida com as regras das rotinas, faz a conta (fatores para MES, H, CHP;
+`memoria_calculo` para m, m², m³) e devolve a “vista” do rascunho (linhas, campos editáveis, o que falta com botões,
+avisos, rota e corpo). A tela grava só no toque, chamando `/api/solicitacao`, `/api/ocorrencia` ou `/api/apropriacao`.
+
+- Rotas: `GET /api/assistente` (estado), `POST /api/assistente/mensagem` (modelo fora da trava do banco; auditada) e
+  `POST /api/assistente/rascunho` (botão, campo, atalho, descartar: sem modelo). Nenhuma grava na obra.
+- Sem estado no servidor e histórico quase zero (D-226): só o rascunho e o texto digitado ficam no `localStorage` por
+  login; vão ao modelo a mensagem, o rascunho resumido, as opções da tela e só a última pergunta da IA sem resposta.
+- Conhecimento: `docs/CONHECIMENTO_IA.md`, por seção (`## Título` + `<!-- palavras | tela | botao | telas | permissao -->`);
+  `ajuda()` escolhe a seção pelas palavras-chave (duas letras contam: OK, TR, NS). Funções por perfil e etapa
+  (`ferramentas_do_login`); `consultar_trecho` usa `servicos.caminho_medicao`. Ao mexer no texto enviado ao modelo,
+  meça antes e depois com `ferramentas/assistente/medir_tokens.py` (≈15 mil tokens por rodada).
+- Economia: uma chamada por mensagem quando o modelo só anota (a fala é do código); itens possíveis viram botões
+  agrupados pela primeira palavra (Instalação × Locação); texto igual ao botão é toque.
+- Cota (429): por minuto, a tela conta e tenta de novo; por dia (200 mil tokens, só aparece na mensagem do 429), avisa.
+  Em qualquer caso o texto e o rascunho ficam e os formulários manuais aparecem. Nunca há outro serviço.
+- Chave: `GROQ_API_KEY` no ambiente ou em `segredos.env` (ignorado pelo Git). Modelo e endereço em
+  `config/assistente.json` ou `MC_IA_MODELO`/`MC_IA_BASE_URL`. O guia de uso que responde dúvidas também mora ali.
+- Armadilhas: o modelo é pequeno (frases novas podem ser mal lidas; por isso erro em campo opcional nunca trava a
+  conversa e a permissão nunca depende dele); as descrições das funções pesam nos tokens (teste limita o tamanho);
+  `tests/test_assistente.py` troca só `assistente.TRANSPORTE`, sem rede.
+
+## Fiscalização
+
+A Engenharia envia linhas propostas em **Fiscalização → Pronto para medir**. O perfil **Fiscalização (Caesb)**
+usa o mapa em leitura e responde ao aceite na aba própria. O pacote conserva a quantidade aceita se o saldo
+for reenviado. Soldas verificadas com item contratual entram na proposta. Fluxo e teste em
+`morro-da-cruz/docs/FISCALIZACAO.md` (D-229 e D-230).

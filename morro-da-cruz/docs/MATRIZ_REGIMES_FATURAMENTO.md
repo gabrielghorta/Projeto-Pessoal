@@ -2,10 +2,12 @@
 
 CT 10239/2026 · versão de 15/10/2026, revista em 16/10/2026 após a auditoria · **nada desta matriz está aplicado como regra validada**.
 
+> **18/11/2026:** o responsável decidiu os itens 4 a 7, 10 a 15 e 18 (`DECISOES_PENDENTES.md` §41, D-231 a D-250). A coluna "Sistema hoje" muda conforme cada regra for implementada.
+
 Hoje o sistema funciona assim:
 - Lançamento de material fica `PENDENTE` com o motivo "regime de faturamento pendente".
 - Não existe 80/20 global nem 100 % na aplicação.
-- Trecho MND não recebe item automaticamente.
+- Trecho MND de DE 63 vai para o 5.16.7, perfuração direcional (D-238). Outro DE fica PENDENTE.
 - Só existe medição de **TESTE**. Todo valor dela é **simulação**: a tela e a exportação listam as hipóteses não validadas (itens 11, 15, 18 e soldas abaixo).
 
 **Como ler a coluna Situação:**
@@ -35,12 +37,12 @@ Hoje o sistema funciona assim:
 |---|---|---|---|---|---|
 | 8 | Valor de cada medição | Preço sem BDI × (1 + BDI da classe) × (1 + K), com K = −1 + (1 − 14,04 %). O valor é arredondado por item (`ROUND(q×p;2)`), o BDI é aplicado por classe e o K no total. | Contrato 5.2 e 5.3, p. 4; células do BM (`W`, `T548:T556`) | DOC (fórmula esclarecida) | Implementado e conferido contra as células (P0 49.878.748,6575869). |
 | 9 | Momento da medição de serviço | Medição mensal das quantidades executadas e aprovadas pela fiscalização. | Contrato 5.3, p. 4 | DOC | O OK interno só gera **proposta** em medição de TESTE; não é aprovação Caesb. |
-| 10 | Serviços da 06.1 sem item comprovado | Lastro, aterro de areia, reaterro, carga (inclusive de rocha), escoramento (pontalete e descontínuo), transporte, sondagem, tapume, placa e sinalização noturna, passadiços (veículos e pedestres), solda e recomposição. | `config/servicos_rede.json` | PEND | Ficam PENDENTE, fora do valor. |
+| 10 | Serviços da 06.1 sem item comprovado | Lastro, aterro de areia, reaterro, carga (inclusive de rocha), escoramento (pontalete e descontínuo), transporte, sondagem, tapume, placa e sinalização noturna, passadiços (veículos e pedestres), solda e recomposição. | `config/servicos_rede.json` | DEC | D-249 (18/11/2026): item de cada serviço, transporte = carga × 44,85 km (URE Estrutural), tapume e placa até a quantidade do contrato. Sondagem, sinalização noturna e passadiços ficam PENDENTES (EXTRACONTRATUAL) até o preço pedido no ofício. |
 | 11 | Escavação mecanizada em dois itens (5.4.11 + 5.4.13; 5.4.15 + 5.4.14) | A APOIO_REDES liga cada categoria a dois itens **sem critério de divisão**. Hoje o volume é dividido pela proporção das quantidades contratuais e a linha leva a observação "estimativa". | 06.1 APOIO_REDES AA9/AA10 | PEND | **Simulação:** PROPOSTO com observação de estimativa, listado como hipótese na medição de TESTE. **Precisa de regra antes de qualquer medição oficial.** |
 | 11a | Soldas de eletrofusão dos trechos | Quantidade prevista = ⌈L/6⌉ (barras de 6 m). Não há regra conferida de barra, solda de topo ou conexões. | `config/servicos_rede.json` | PEND | **Simulação:** previsão de campo; listada como hipótese quando aparece na medição de TESTE. |
-| 12 | MND (4 trechos, 291,26 m) | A 06.1 traz 5.8.44 (assentamento em vala) nesses trechos. O BM tem perfuração direcional 5.16.x por DE; restam 6.978,95 m de MND no BM sem localização. | 06.1 col. AC; BM 2.2_5.16.x | PEND | Assentamento MND fica PENDENTE; sem substituição automática. |
+| 12 | MND (4 trechos, 291,26 m) | A 06.1 traz 5.8.44 (assentamento em vala) nesses trechos. O BM tem perfuração direcional 5.16.x por DE; restam 6.978,95 m de MND no BM sem localização. | 06.1 col. AC; BM 2.2_5.16.x | DEC | D-238 (18/11/2026): os 4 trechos (DE 63) no 5.16.7. |
 | 13 | Cadastro de canalizações (2.2_5.2.1, M) | O MVP mede na aprovação do GDOC, uma única vez por trecho. Falta conferir o critério contratual e se o memorando ESET é exigido. | Item do BM; procedimento GDOC não conferido | PROP | Lança PROPOSTO só na etapa 6 da esteira (medição de TESTE). |
-| 14 | Recomposição de calçada e asfalto | Itens candidatos: 5.9.3 (passeio), 5.9.5 (concreto asfáltico) e outros 5.9.x. | BM 2.2_5.9.x | PEND | PENDENTE. |
+| 14 | Recomposição de calçada e asfalto | Itens candidatos: 5.9.3 (passeio), 5.9.5 (concreto asfáltico) e outros 5.9.x. | BM 2.2_5.9.x | DEC | D-250 (01/12/2026): calçada no 5.9.3; asfalto no 5.9.2, 5.9.4 (m²) e 5.9.5 (m³); até a quantidade do contrato. |
 | 15 | Teto por subgrupo do BM Vertical | O valor medido acumulado por subgrupo é limitado ao valor P0 do subgrupo. | Estrutura do BM | PROP (controle interno) | **Simulação — não é só alerta:** na medição de TESTE o excedente é **descontado** do "total limitado", e o reajuste simulado incide sobre esse total. Hipótese listada na tela e na exportação. Não validado. |
 
 ## 3. Reajuste

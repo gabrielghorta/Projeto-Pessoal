@@ -1,5 +1,5 @@
 /* Traçado real da rede para a tela inicial e para o Mapa iluminado.
- * A geometria vem da visão geral do HTML REV02 (/api/mapa/geral: satélite das PBs, zonas oficiais, trechos, nós) e a situação
+ * A geometria vem da visão geral do HTML REV02 (/api/mapa/geral: zonas oficiais, trechos, nós, referência do fundo) e a situação
  * de cada trecho vem só dos registros do banco (/api/mapa/estado). Nenhuma coordenada é criada aqui: o que não tem
  * posição no projeto não aparece no mapa (continua na bandeja da Programação). */
 
@@ -40,6 +40,13 @@ function linhasTracejadas(trechos, attrs) {
   trechos.forEach(t => { const z = zonaDoTrecho(t); if (!por.has(z)) por.set(z, []); por.get(z).push(t); });
   return [...por.values()].map(ts => `<path ${attrs} d="${caminho(ts.flatMap(t => t.p))}"/>`).join('');
 }
+// Com uma zona em foco, os trechos das outras frentes (zonas vizinhas e Subadutora) ficam por baixo, finos e cinza:
+// onde a rede da zona continua na vizinha (a 06.1 divide a rua na divisa) ela não parece cortada. Não se tocam
+// (tocavel) e não entram na contagem da legenda (05/11/2026).
+const COR_FORA = '#8C96A3';
+const htmlFora = ts => ts.length ? `<path class="ilu-tr tr-fora" d="${caminho(ts.flatMap(t => t.p))}"/>` : '';
+const grupoForaCopia = ts => ({ cor: COR_FORA, opacidade: 0.55, largura: 1, trechos: ts });
+const legendaFora = () => `<div class="ilu-linha"><i style="border-color:${COR_FORA}"></i><span>Cinza fino: outras frentes, só para ver onde a rede continua</span></div>`;
 function contornosTracejados(polis, cls, passo = 40) {
   let s = '';
   for (const p of polis) {
@@ -89,7 +96,7 @@ function posicaoAlvo(g, tipo, nome) {
   if (tipo === 'TRECHO') { const t = ix.trecho.get(nome); return t ? { xy: meioDoTrecho(t), trecho: t } : null; }
   const e = ix.el.get(nome); return e ? { xy: [e.x, e.y] } : null;
 }
-const rotuloEquipe = id => /^Zona(\d\d)$/.test(id) ? id.slice(4) : id === 'ADUTORA' ? 'AD' : String(id || '?').slice(0, 2).toUpperCase();
+const rotuloEquipe = id => /^(A\d+|E[12]\.\d+)$/.test(id) ? id : /^Zona(\d\d)$/.test(id) ? id.slice(4) : id === 'ADUTORA' ? 'AD' : String(id || '?').slice(0, 2).toUpperCase();
 /* onde cada equipe está hoje (D-200): uma etiqueta por equipe ("01 · 25 trechos"), no alvo do dia mais perto do centro
    deles, e um contorno largo e claro por baixo dos trechos e nós do dia. Antes era um pino em cada alvo: uma equipe com
    25 alvos punha 25 bolinhas no mapa. porEquipe: Map(equipe → [{ tipo, nome }]) */
@@ -221,19 +228,19 @@ function realcarRede(acesa) {
 
 /* ---------------------------------------------------------------- Mapa iluminado */
 // etapa de cada trecho, da mais atrasada à mais adiantada (calculada no servidor, regras.etapa_trecho). "Verificado" e
-// "OK interno" são conferência da Ankara; o verde só aparece com a aprovação da Caesb registrada. Cores claras (26/10/2026:
-// o mesmo tom, 35 % mais perto do branco, para se destacarem sobre o satélite); a transparência é a de sempre
+// "OK interno" são conferência da Ankara; o verde só aparece com a aprovação da Caesb registrada.
+// D-211: tons saturados, traço mais largo no que já teve trabalho e contorno de contraste em qualquer fundo.
 const SITU = [
-  { id: 'nao', nome: 'Não iniciado', cor: '#B4B4B4', tracejado: true },
-  { id: 'liberado', nome: 'Liberado pela topografia', cor: '#9FD1F5' },
-  { id: 'execucao', nome: 'Em execução hoje', cor: '#F6936F' },
-  { id: 'executado', nome: 'Executado, aguardando verificação', cor: '#F7DC8B' },
-  { id: 'verificado', nome: 'Verificado pelo supervisor', cor: '#F7B3D6' },
-  { id: 'campo', nome: 'Cadastro de campo feito', cor: '#77D9E6' },
-  { id: 'pronto', nome: 'Pronto para o OK interno', cor: '#F7F7F7' },
-  { id: 'ok', nome: 'OK interno, na medição', cor: '#C6A9F7' },
-  { id: 'cad_andamento', nome: 'Cadastro em andamento', cor: '#E4D7FF' },
-  { id: 'cadastrado', nome: 'Cadastro aprovado pela Caesb', cor: '#82E4B6' },
+  { id: 'nao', nome: 'Não iniciado', cor: '#969DA5', tracejado: true },
+  { id: 'liberado', nome: 'Liberado pela topografia', cor: '#0072CE' },
+  { id: 'execucao', nome: 'Em execução hoje', cor: '#DF5B16' },
+  { id: 'executado', nome: 'Executado, aguardando verificação', cor: '#C59000' },
+  { id: 'verificado', nome: 'Verificado pelo supervisor', cor: '#CC2F88' },
+  { id: 'campo', nome: 'Cadastro de campo feito', cor: '#007E91' },
+  { id: 'pronto', nome: 'Pronto para o OK interno', cor: '#FFFFFF' },
+  { id: 'ok', nome: 'OK interno, na medição', cor: '#7133C6' },
+  { id: 'cad_andamento', nome: 'Cadastro em andamento', cor: '#AD7EE2' },
+  { id: 'cadastrado', nome: 'Cadastro aprovado pela Caesb', cor: '#138653' },
 ];
 const SITU_ID = Object.fromEntries(SITU.map(s => [s.id, s]));
 const etapaDe = (est, nome) => ((est.camadas || {}).etapas || {})[nome];
@@ -246,18 +253,19 @@ const nomeSituacao = (est, nome, s) => SITU_ID[s].nome + ((etapaDe(est, nome) ||
 // o visor (arrastar, aproximar, clique) serve a este mapa e ao da Programação (planejamento.js): cada um passa o seu
 // contexto com svg(), caixa(), desenhar(px, zoom) e clique(alvo, ev)
 const ILU = { pronto: false, vb: null, base: null, zona: null, sel: null, pop: null, est: null, anim: 0,
-  vis: Object.fromEntries(SITU.map(s => [s.id, true])), cam: { zonas: true, nomes: true, equipes: true, nos: true }, fundo: 'escura',
+  vis: Object.fromEntries(SITU.map(s => [s.id, true])), cam: { zonas: true, nomes: true, equipes: true, nos: true }, fundo: 'ruas',
   prefixo: 'ilu', svg: () => $('#iluSvg'), caixa: () => $('#ilu'), desenhar: desenharIlu, clique: cliqueNoMapa,
   copia: (g, u) => copiaIlu(g, u), tocavel: t => naFrenteIlu(t) && (!t.s || ILU.vis[t.s]),   // situação escondida e fora da zona não se tocam
-  copiaChave: () => [ILU.fundo, ILU.cam.zonas, SITU.map(s => +ILU.vis[s.id]).join(''), ILU.cores || 0, !!ILU.mosaico, ILU.zona].join('|') };
+  copiaChave: () => [ILU.fundo, ILU.cam.zonas, SITU.map(s => +ILU.vis[s.id]).join(''), ILU.cores || 0, !!ILU.mosaico, ILU.zona, ILU.ruasVersao || 0].join('|') };
 // a zona em foco (D-185, como no HTML): só ela tem cor, trechos, nós e equipes; as outras ficam sem preenchimento, sem
 // trechos e sem toque, com o contorno e o satélite, até "Obra inteira" ou a troca de zona pela janela Zonas
 const naFrenteIlu = t => !ILU.zona || zonaDoTrecho(t) === ILU.zona;
 const opacidadeZonaIlu = id => !ILU.zona ? 0.26 : id === ILU.zona ? 0.36 : 0;
-// satélite escurecido por padrão: as cores da situação aparecem por cima, como no mapa do projeto. O escurecimento é um
+// Satélite como alternativa ao fundo de ruas: as cores da situação aparecem por cima. O escurecimento é um
 // véu preto por cima das fotos (opacidade): filtro CSS no satélite refazia a imagem inteira a cada quadro
-const FUNDOS = { escura: ['Escura', 0.58], clara: ['Clara', 0.15], sem: ['Sem satélite', 0] };
-try { Object.assign(ILU.cam, JSON.parse(localStorage.getItem('mc-ilu-camadas') || '{}')); ILU.fundo = FUNDOS[localStorage.getItem('mc-ilu-fundo')] ? localStorage.getItem('mc-ilu-fundo') : 'escura'; } catch (_) { /* sem storage */ }
+const FUNDOS = { ruas: ['Ruas', 0], escura: ['Satélite escuro', 0.58], clara: ['Satélite claro', 0.15], sem: ['Sem fundo', 0] };
+// Nova preferência de fundo: a primeira abertura usa Ruas. Camadas e cores anteriores continuam guardadas.
+try { Object.assign(ILU.cam, JSON.parse(localStorage.getItem('mc-ilu-camadas') || '{}')); ILU.fundo = FUNDOS[localStorage.getItem('mc-ilu-fundo-v2')] ? localStorage.getItem('mc-ilu-fundo-v2') : 'ruas'; } catch (_) { /* sem storage */ }
 
 /* ---- satélite: as fotos das 25 PBs (o mesmo nos dois mapas) */
 // De longe, o mosaico montado no servidor (mapa_geral.mosaico: matriz completa de cada PB, cada uma recortada pelo seu
@@ -270,12 +278,16 @@ function htmlSatelite(g, p, corte = 'zonas') {
   const polis = corte === 'quadros' ? g.quadros.map(q => q.p) : g.zonas.map(z => z.p);
   return `<defs><clipPath id="${p}ZonasClip">${polis.map(q => `<polygon points="${pontos(q)}"/>`).join('')}</clipPath>
       ${g.quadros.map(q => `<clipPath id="${p}Q${esc(q.id)}"><polygon points="${pontos(q.p)}"/></clipPath>`).join('')}</defs>
-    <g id="${p}Sat" clip-path="url(#${p}ZonasClip)"><image class="sat-mosaico" href="/mapa/geral.webp?v=${g.versao}" x="0" y="0" width="${g.w}" height="${g.h}" preserveAspectRatio="none"/><g class="sat-detalhe"></g>
+    <g id="${p}Sat" clip-path="url(#${p}ZonasClip)"><image class="sat-mosaico" data-href="/mapa/geral.webp?v=${g.versao}" x="0" y="0" width="${g.w}" height="${g.h}" preserveAspectRatio="none"/><g class="sat-detalhe"></g>
       <rect class="sat-veu" x="0" y="0" width="${g.w}" height="${g.h}"/></g>`;
 }
 const satDe = ctx => $(`#${ctx.prefixo}Sat`);
 function ligarSatelite(ctx, g) {                     // sem Pillow no servidor não há mosaico: as PBs inteiras, sempre
-  $('.sat-mosaico', satDe(ctx)).addEventListener('error', () => { ctx.semMosaico = true; detalheSatelite(ctx, g, 0); }, { once: true });
+  const im = $('.sat-mosaico', satDe(ctx));
+  if (!im.hasAttribute('href')) {
+    im.addEventListener('error', () => { ctx.semMosaico = true; detalheSatelite(ctx, g, 0); }, { once: true });
+    im.setAttribute('href', im.dataset.href); carregarMosaicoCopia(g, ctx);
+  }
 }
 function detalheSatelite(ctx, g, px) {
   const box = satDe(ctx) && $('.sat-detalhe', satDe(ctx)); if (!box || !ctx.vb) return;
@@ -314,17 +326,24 @@ function carregarMosaicoCopia(g, ctx = ILU) {
 }
 // a cópia leve do Mapa iluminado: o mosaico com o véu, cortado nas zonas, as zonas e as linhas por situação
 function copiaIlu(g, u) {
-  if (ILU.fundo !== 'sem' && ILU.mosaico) {
+  if (ILU.fundo === 'ruas') copiarFundoRuas(ILU, g);
+  else if (ILU.fundo !== 'sem' && ILU.mosaico) {
     g.save(); g.beginPath(); GERAL.zonas.forEach(z => poligonoCopia(g, z.p)); g.clip();
     g.drawImage(ILU.mosaico, 0, 0, GERAL.w, GERAL.h);
     g.globalAlpha = FUNDOS[ILU.fundo][1]; g.fillStyle = '#000'; g.fillRect(0, 0, GERAL.w, GERAL.h);
     g.restore();
   }
   if (ILU.cam.zonas) zonasCopia(g, u, z => opacidadeZonaIlu(z.id));
-  linhasCopia(g, u, SITU.filter(s => ILU.vis[s.id]).map(s => ({ cor: s.cor, tracejado: s.tracejado ? '5 4' : null, trechos: GERAL.trechos.filter(t => t.s === s.id && naFrenteIlu(t)) })));
+  if (ILU.zona) linhasCopia(g, u, [grupoForaCopia(GERAL.trechos.filter(t => !naFrenteIlu(t)))]);
+  linhasCopia(g, u, SITU.filter(s => ILU.vis[s.id]).map(s => ({ cor: s.cor, tracejado: s.tracejado ? '5 4' : null,
+    largura: larguraIlu(1, s.id), halo: s.id === 'nao' ? null : s.id === 'pronto' ? '#24303D' : '#FFFFFF',
+    trechos: GERAL.trechos.filter(t => t.s === s.id && naFrenteIlu(t)) })));
 }
 // as fotos em resolução cheia só são pedidas quando o mapa para (arrastar ou zoom): durante o gesto, fica o mosaico
-function satDepois(ctx, g, px) { clearTimeout(ctx.tSat); ctx.tSat = setTimeout(() => detalheSatelite(ctx, g, px), 180); }
+function satDepois(ctx, g, px) { clearTimeout(ctx.tSat); ctx.tSat = setTimeout(() => {
+  if (ILU.fundo === 'ruas') atualizarFundoRuas(ctx);
+  else if (ILU.fundo !== 'sem') detalheSatelite(ctx, g, px);
+}, 180); }
 const iluSvg = () => $('#iluSvg');
 
 async function carregarIluminado() {
@@ -347,11 +366,11 @@ function montarIluminado(g) {
   const svg = iluSvg();
   const zonas = g.zonas.map(z => `<polygon class="ilu-zf" data-zona="${esc(z.id)}" points="${pontos(z.p)}" fill="${esc(z.cor)}"/>`).join('')
     + contornosTracejados(g.zonas.map(z => z.p), 'ilu-zl');
-  svg.innerHTML = `${htmlSatelite(g, 'ilu')}<g id="iluZonas">${zonas}</g><g id="iluHalo"></g><g id="iluSel"></g><g id="iluLinhas"></g><g id="iluNos"></g>
-    <g id="iluNomes">${g.nomes.map(n => `<text class="ilu-nome" data-zona="${esc(n.id)}" x="${n.x}" y="${n.y}">${esc(nomeZona(n.id))}</text>`).join('')}</g><g id="iluPins"></g>`;
+  svg.innerHTML = `${htmlSatelite(g, 'ilu')}${htmlFundoRuas(g, 'ilu')}<g id="iluZonas">${zonas}</g><g id="iluFora"></g><g id="iluHalo"></g><g id="iluSel"></g><g id="iluLinhas"></g><g id="iluNos"></g>
+    <g id="iluNomes">${g.nomes.map(n => `<text class="ilu-nome" data-zona="${esc(n.id)}" x="${n.x}" y="${n.y}">${esc(nomeZona(n.id))}</text>`).join('')}</g>${htmlCanteiro(g)}<g id="iluPins"></g>`;
   ILU.frentesNo = frentesDosNos(g);
-  ligarSatelite(ILU, g); carregarMosaicoCopia(g);
-  ILU.base = limites([...g.zonas.map(z => z.p), ...g.trechos.flatMap(t => t.p)], 0.02);
+  ligarFundoRuas(ILU, g);
+  ILU.base = g.contexto ? g.contexto.limites : limites([...g.zonas.map(z => z.p), ...g.trechos.flatMap(t => t.p)], 0.02);
   ILU.vb = null; ajustarAspecto();
   ligarGestos(svg);
   aplicarCamadas();
@@ -363,7 +382,7 @@ function montarIluminado(g) {
 function ajustarAspecto(ctx = ILU) {
   const r = ctx.caixa().getBoundingClientRect(); if (!r.width || !r.height) return;   // a caixa: o SVG pode estar transformado
   const [x0, y0, x1, y1] = ctx.vb ? [ctx.vb[0], ctx.vb[1], ctx.vb[0] + ctx.vb[2], ctx.vb[1] + ctx.vb[3]] : ctx.base;
-  ctx.vb = encaixar([x0, y0, x1, y1], r.width / r.height);
+  ctx.vb = limitarVistaMapa(ctx, encaixar([x0, y0, x1, y1], r.width / r.height));
   pararAnimacao(ctx); redesenhar(ctx); agendarCopia(ctx);
 }
 function encaixar([x0, y0, x1, y1], asp) {
@@ -373,6 +392,7 @@ function encaixar([x0, y0, x1, y1], asp) {
 }
 // o desenho de verdade: o viewBox muda e o navegador refaz estilo, pintura e rasterização do SVG inteiro
 function desenharVista(ctx = ILU) {
+  ctx.vb = limitarVistaMapa(ctx, ctx.vb);
   const svg = ctx.svg(), [x, y, w, h] = ctx.vb, larg = ctx.caixa().getBoundingClientRect().width || 1;   // lido antes de escrever
   if (svg.style.transform || svg.style.willChange) { svg.style.transform = ''; svg.style.willChange = ''; }   // repinta na escala certa
   ctx.vbDes = ctx.vb.slice();
@@ -382,12 +402,15 @@ function desenharVista(ctx = ILU) {
   }
   ['x', 'y', 'width', 'height'].forEach((a, i) => ctx.fundoVista.setAttribute(a, ctx.vb[i]));
   posicionarCopia(ctx, larg);
+  contrasteFundoRuas(ctx, w / larg, (ctx.base[2] - ctx.base[0]) / w);
+  escalarCanteiro(ctx, w / larg);
   ctx.desenhar(w / larg, (ctx.base[2] - ctx.base[0]) / w);   // unidades do mapa por pixel e zoom
 }
 // gesto (arrastar, roda, pinça, botões + e −, animação de irPara): a placa de vídeo só move e amplia a imagem já
 // desenhada (transform), sem refazer o SVG; o desenho de verdade vem quando o gesto para (150 ms sem evento) ou, ao
 // soltar o dedo ou o botão do mouse, na hora
 function gestoVista(ctx, espera = 150) {
+  ctx.vb = limitarVistaMapa(ctx, ctx.vb);
   ctx.gesto = true; agendarVista(ctx);
   clearTimeout(ctx.tGesto); ctx.tGesto = setTimeout(() => soltarVista(ctx), espera);
 }
@@ -466,27 +489,32 @@ function zonasCopia(g, u, opacidade) {
   g.beginPath(); GERAL.zonas.forEach(z => poligonoCopia(g, z.p)); g.stroke();
   g.globalAlpha = 1; g.setLineDash([]);
 }
-function linhasCopia(g, u, grupos) {          // grupos: [{ cor, tracejado: '5 4' | null, opacidade, trechos }]
-  g.lineCap = g.lineJoin = 'round'; g.lineWidth = 1.2 * u;
-  grupos.forEach(({ cor, tracejado, opacidade, trechos }) => {
-    g.strokeStyle = cor; g.globalAlpha = opacidade || 1;
+function linhasCopia(g, u, grupos) {          // largura/halo opcionais: Programação mantém o desenho anterior
+  g.lineCap = g.lineJoin = 'round';
+  function pintar({ cor, tracejado, opacidade, trechos, largura = 1.2, halo }, contorno) {
+    g.lineWidth = (largura + (contorno ? 1.5 : 0)) * u;
+    g.strokeStyle = contorno ? halo : cor; g.globalAlpha = opacidade ?? 1;
     g.setLineDash(tracejado ? tracejado.split(' ').map(v => v * u) : []);
     g.beginPath();
     trechos.forEach(t => t.p.forEach(p => { g.moveTo(p[0], p[1]); for (let i = 2; i < p.length; i += 2) g.lineTo(p[i], p[i + 1]); }));
     g.stroke();
-  });
+  }
+  grupos.filter(s => s.halo).forEach(s => pintar(s, true));
+  grupos.forEach(s => pintar(s, false));
   g.globalAlpha = 1; g.setLineDash([]);
 }
 // espessura que acompanha o zoom em degraus de 0,25 px: mudar a espessura do grupo refaz o estilo de todos os trechos
 const degrau = v => Math.round(v * 4) / 4;
 // a largura do trecho na tela: fina na obra inteira e crescendo pouco com o zoom, como no HTML do projeto
 const larguraTrecho = (zoom, base) => Math.max(base, Math.min(4, base * Math.pow(Math.max(zoom, 1), 0.6)));
+const larguraIlu = (zoom, situacao) => larguraTrecho(zoom, situacao === 'nao' ? 1 : 2.2);
 function espessura(el, px) { const v = degrau(px) + 'px'; if (el.style.strokeWidth !== v) el.style.strokeWidth = v; }
 function desenharIlu(px, zoom) {
   if (ILU.fundo !== 'sem') satDepois(ILU, GERAL, px);
   if (escalaMudou(ILU, px)) {                        // arrastar não muda a escala: só o zoom mexe em traços e textos
     $('#iluZonas').style.setProperty('--k', 1 / px);   // só no grupo do contorno: na raiz, refazia o estilo do mapa inteiro
-    espessura($('#iluLinhas'), larguraTrecho(zoom, 1.1));       // finas como no HTML: a rede não polui o mapa
+    $$('#iluLinhas .ilu-tr').forEach(p => espessura(p, larguraIlu(zoom, p.dataset.situ)));
+    espessura($('#iluFora'), larguraTrecho(zoom, 0.75));
     $$('#iluNomes text').forEach(t => { t.setAttribute('font-size', 14 * px); t.setAttribute('stroke-width', 3.5 * px); });
     escalarEquipes($('#iluPins'), $('#iluHalo'), px, larguraTrecho(zoom, 1.1));
     espessura($('#iluSel'), Math.min(8, 4 * Math.pow(Math.max(zoom, 1), 0.4)));
@@ -526,7 +554,7 @@ const trilha = (el, html) => { if (el.dataset.html !== html) { el.innerHTML = ht
 const IR_MS = 520, IR_PASSOS = 16;
 function irPara(alvo, animar = true, ctx = ILU) {
   const r = ctx.caixa().getBoundingClientRect();
-  const fim = encaixar(alvo, r.width / r.height), ini = ctx.vb.slice();
+  const fim = limitarVistaMapa(ctx, encaixar(alvo, r.width / r.height)), ini = ctx.vb.slice();
   const reduzir = matchMedia('(prefers-reduced-motion: reduce)').matches;
   pararAnimacao(ctx);
   if (!animar || reduzir) { ctx.vb = fim; return redesenhar(ctx); }
@@ -551,7 +579,8 @@ function pararAnimacao(ctx) {
 function zoomEm(fator, cx, cy, ctx = ILU) {
   pararAnimacao(ctx);
   const [x, y, w, h] = ctx.vb, larg = ctx.base[2] - ctx.base[0];
-  const nw = Math.max(larg / 60, Math.min(larg * 1.6, w * fator)); const k = nw / w;
+  const maxLarg = ctx.limiteMapa ? encaixar(ctx.limiteMapa, w / h)[2] : larg * 1.6;
+  const nw = Math.max(larg / 60, Math.min(maxLarg, w * fator)); const k = nw / w;
   if (cx == null) { cx = x + w / 2; cy = y + h / 2; }
   ctx.vb = [cx - (cx - x) * k, cy - (cy - y) * k, w * k, h * k];
   gestoVista(ctx);
@@ -650,6 +679,7 @@ function ligarGestos(svg, ctx = ILU) {
 // i: o trecho mais perto do toque (trechoPerto), ou -1; o pino fica por cima do trecho, como no desenho
 function cliqueNoMapa(alvo, ev, i) {
   fecharPop();
+  if (alvo.closest && alvo.closest('.mapa-canteiro')) return destacarCanteiro(ILU);
   const pin = alvo.closest && alvo.closest('.ilu-pin'), zona = alvo.closest && alvo.closest('.ilu-zf');
   const no = alvo.closest && alvo.closest('.ilu-no');
   if (pin) return pin.dataset.equipe ? focarEquipe(pin.dataset.equipe) : focarAlvo(pin.dataset.tipo, pin.dataset.alvo);
@@ -684,6 +714,7 @@ function colorirIluminado() {
   const est = ILU.est, por = Object.fromEntries(SITU.map(s => [s.id, []]));
   GERAL.trechos.forEach(t => { t.s = situacao(est, t.n); if (naFrenteIlu(t)) por[t.s].push(t); });
   ILU.cores = (ILU.cores || 0) + 1;
+  $('#iluFora').innerHTML = ILU.zona ? htmlFora(GERAL.trechos.filter(t => !naFrenteIlu(t))) : '';
   $('#iluLinhas').innerHTML = SITU.map(s => s.tracejado
     ? linhasTracejadas(por[s.id], `class="ilu-tr" data-situ="${s.id}" stroke="${s.cor}" stroke-dasharray="5 4"`)
     : `<path class="ilu-tr" data-situ="${s.id}" stroke="${s.cor}" d="${caminho(por[s.id].flatMap(t => t.p))}"/>`).join('');
@@ -719,9 +750,11 @@ function alvoNaFrenteIlu(tipo, nome) {
   const i = GERAL.els.findIndex(e => e.n.includes(nome));
   return i < 0 || (ILU.frentesNo[i] || new Set()).has(ILU.zona);
 }
-const equipeNome = id => ((RESUMO && RESUMO.equipes) || []).find(e => e.id === id)?.nome || id;
+const equipeNome = id => [...((RESUMO && RESUMO.equipes) || []), ...((RESUMO && RESUMO.equipes_historicas) || [])].find(e => e.id === id)?.nome || id;
 function aplicarCamadas() {
-  satDe(ILU).style.display = ILU.fundo === 'sem' ? 'none' : '';
+  satDe(ILU).style.display = ['sem', 'ruas'].includes(ILU.fundo) ? 'none' : '';
+  aplicarFundoRuas(ILU);
+  if (!['sem', 'ruas'].includes(ILU.fundo)) ligarSatelite(ILU, GERAL);
   $('.sat-veu', satDe(ILU)).setAttribute('fill-opacity', FUNDOS[ILU.fundo][1]);
   $('#iluZonas').style.display = ILU.cam.zonas ? '' : 'none';
   // a zona em foco com a sua cor; as outras sem preenchimento (D-185), só com o contorno
@@ -731,7 +764,7 @@ function aplicarCamadas() {
   $('#iluPins').style.display = $('#iluHalo').style.display = ILU.cam.equipes ? '' : 'none';
   $('#iluNos').style.display = ILU.cam.nos ? '' : 'none';
   $$('#iluLinhas .ilu-tr').forEach(p => p.style.display = ILU.vis[p.dataset.situ] ? '' : 'none');
-  try { localStorage.setItem('mc-ilu-camadas', JSON.stringify(ILU.cam)); localStorage.setItem('mc-ilu-fundo', ILU.fundo); } catch (_) { /* sem storage */ }
+  try { localStorage.setItem('mc-ilu-camadas', JSON.stringify(ILU.cam)); localStorage.setItem('mc-ilu-fundo-v2', ILU.fundo); } catch (_) { /* sem storage */ }
   agendarCopia(ILU);
 }
 
@@ -749,6 +782,7 @@ function abrirPop(nome, recarregar) {
     pop.innerHTML = `<h3>Situação dos trechos: ${esc(ILU.zona ? nomeZona(ILU.zona) : 'obra inteira')}</h3>`
       + SITU.map(s => `<button type="button" class="ilu-linha" data-situ="${s.id}" aria-pressed="${ILU.vis[s.id]}"><i class="${s.tracejado ? 'tracejado' : ''}" style="border-color:${s.cor}"></i>
         <span>${esc(s.nome)}</span><span class="fim">${nf(conta[s.id].n, 0)} · ${km(conta[s.id].m)}</span></button>`).join('')
+      + (ILU.zona ? legendaFora() : '')
       + '<p>Toque numa linha para mostrar ou esconder. "OK interno" é a conferência da Ankara; o verde só aparece com a aprovação da Caesb registrada.</p>'
       + legendaNos('#101010', 'A forma diz o que é; a cor é a mesma situação dos trechos (preto: não iniciado). De longe, só as caixas; os nós aparecem ao aproximar.');
   }
@@ -778,7 +812,7 @@ function abrirPop(nome, recarregar) {
   if (nome === 'lista') listaIlu(pop);
   if (nome === 'camadas') {
     const ch = (k, rot) => `<button type="button" class="ilu-linha" data-camada="${k}" aria-pressed="${ILU.cam[k]}"><span>${ILU.cam[k] ? '☑' : '☐'}</span><span>${rot}</span></button>`;
-    pop.innerHTML = '<h3>Fundo de satélite</h3><div class="ilu-fundos">' + Object.entries(FUNDOS).map(([k, [rot]]) =>
+    pop.innerHTML = '<h3>Fundo do mapa</h3><div class="ilu-fundos">' + Object.entries(FUNDOS).map(([k, [rot]]) =>
       `<button type="button" class="ilu-fundo" data-fundo="${k}" aria-pressed="${ILU.fundo === k}">${rot}</button>`).join('') + '</div>'
       + '<h3 style="margin-top:14px">Camadas</h3>' + ch('zonas', 'Zonas oficiais') + ch('nomes', 'Nomes das zonas') + ch('equipes', 'Equipes') + ch('nos', 'Nós e caixas');
   }
@@ -861,12 +895,17 @@ async function abrirFicha(tipo, nome) {
   ILU.sel.fisico = fis; marcarSelecao();
   const t = indexar(GERAL).trecho.get(nome), s = SITU_ID[t && t.s ? t.s : ILU.est ? situacao(ILU.est, nome) : 'nao'];
   const ex = d.execucao, faltam = d.fotos_faltando || [];
+  const topografia = (d.complementar || {}).LIBERACAO_TOPOGRAFICA || {};
+  const planilhasTopo = [...new Set((topografia.registros || []).map(l => l.referencia).filter(ref => /\.xlsx?$/i.test(ref || '')))];
+  const parcialTopo = topografia.metros < d.extensao_m - 0.01 ? ` · ${nf(topografia.metros)} de ${nf(d.extensao_m)} m` : '';
+  const referenciaTopo = planilhasTopo.length ? `Liberado pela topografia (${planilhasTopo.join(', ')})${parcialTopo}` : '';
   const pend = (d.pendencias || []).length;
   const linhas = tipo === 'TRECHO' ? [
     ['Zona e planta', `${esc(t ? localDoTrecho(t) : nomeZona(d.frente_id))} · ${esc(d.pb || (t && t.pb) || '')}${t && ehSubadutora(t) ? ' · frente Subadutora' : ''}`],
     ['Extensão', `${nf(d.extensao_m)} m`], ['Tubo', `DE ${esc(d.de_mm)} · ${esc(d.material || '')} · ${esc(d.metodologia || '')}`],
     ...pontasTxt(d, curto),
     ...(fis ? [['Trecho físico', esc(fis.texto.replace(/^Trecho físico:\s*/, ''))]] : []),
+    ...(referenciaTopo && s.id !== 'liberado' ? [['Topografia', esc(referenciaTopo)]] : []),
     ['Executado', ex ? `${nf(ex.metros_executados)} m assentados · ${nf(ex.metros_reaterrados)} m reaterrados` : 'nada lançado'],
     ['Fotos', faltam.length ? `faltam ${faltam.map(c => FOTO_NOME[c] || esc(c)).join(', ')}` : ex ? 'completas' : '—'],
     ['Pendências', pend ? `${pend} aberta${pend > 1 ? 's' : ''}` : 'nenhuma'],
@@ -875,19 +914,20 @@ async function abrirFicha(tipo, nome) {
   if (prox) linhas.push(['Programado', `${esc(prox.data.split('-').reverse().join('/'))} · ${esc(equipeNome(prox.equipe_id))}`]);
   f.innerHTML = `<button type="button" class="ilu-bt quadrado fechar" aria-label="Fechar">×</button>
     <h2>${esc(nomeCompleto(d.nome || nome))}</h2>
-    <span class="situ"><i style="border-color:${s.cor}${s.tracejado ? ';border-top-style:dashed' : ''}"></i>${esc(ILU.est ? nomeSituacao(ILU.est, nome, s.id) : s.nome)}</span>
+    <span class="situ" style="overflow-wrap:anywhere"><i style="border-color:${s.cor}${s.tracejado ? ';border-top-style:dashed' : ''}"></i>${esc(s.id === 'liberado' && referenciaTopo ? referenciaTopo : ILU.est ? nomeSituacao(ILU.est, nome, s.id) : s.nome)}</span>
     ${d.retirado ? '<div class="aviso problema">Retirado da revisão vigente do projeto: só consulta.</div>' : ''}
     <dl>${linhas.map(([k, v]) => `<dt>${k}</dt><dd>${v}</dd>`).join('')}</dl>
     <div class="acoes">${pode('campo') && !d.retirado ? `<button type="button" class="btn prim" data-ficha-campo>Lançar avanço</button>` : ''}
       <button type="button" class="btn" data-ficha-completa>Ver a ficha completa</button></div>
-    ${tipo === 'TRECHO' && !d.retirado ? '<div class="caminho-box" id="iluCaminho"><p class="vazio">Carregando o caminho até a medição…</p></div>' : ''}
+    ${USUARIO.perfil !== 'FISCALIZACAO' && tipo === 'TRECHO' && !d.retirado ? '<div class="caminho-box" id="iluCaminho"><p class="vazio">Carregando o caminho até a medição…</p></div>' : ''}
     <p class="vazio" style="font-size:13px">${esc(d.nome || nome)}</p>`;
   f.dataset.tipo = tipo; f.dataset.id = d.id;
-  if (tipo === 'TRECHO' && !d.retirado) montarCaminho($('#iluCaminho'), d.nome || nome, () => { recarregarCamadaMapa(); abrirFicha(tipo, nome); });
+  if (USUARIO.perfil !== 'FISCALIZACAO' && tipo === 'TRECHO' && !d.retirado) montarCaminho($('#iluCaminho'), d.nome || nome, () => { recarregarCamadaMapa(); abrirFicha(tipo, nome); });
 }
 $('#iluFicha').addEventListener('click', async ev => {
   const f = $('#iluFicha');
   if (ev.target.closest('.fechar')) return fecharFicha();
+  if (ev.target.closest('[data-ficha-completa]') && USUARIO.perfil === 'FISCALIZACAO') return abrirFichaFiscal(f.dataset.tipo, f.dataset.id);
   if (ev.target.closest('[data-ficha-completa]')) { await abrirAba('mapa/programar'); return mostrarFiscal(f.dataset.tipo, f.dataset.id); }
   if (ev.target.closest('[data-ficha-campo]')) {               // Lançamento do dia: o apontamento sem NS ou as fotos e soldas
     abrirAba('campo/' + (pode('lancar_sem_ns') ? 'apontamento' : 'fotos'));

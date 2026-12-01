@@ -14,7 +14,7 @@ Cada decisão traz as opções, o impacto, a recomendação e **o que fica bloqu
 
 | ID | Decisão | Opções | Impacto | Recomendação | Regra provisória / o que fica bloqueado |
 |---|---|---|---|---|---|
-| D-01 | Aprovar o conjunto de controles CTRL-01 (valores esperados das planilhas REV01/REV08/BM REV04/REAJUSTE REV03) | aprovar, preenchendo você mesmo `aprovacao` em `config/controles.json` / corrigir valores | Sem isso, a importação no banco real é recusada (`CONTROLE_SEM_APROVACAO`). A simulação funciona. | Conferir cada valor na fonte e aprovar. | **Bloqueia** a importação real. Testes e demonstrações usam o perfil TESTE. |
+| D-01 | Aprovar o conjunto de controles CTRL-01 (valores esperados das planilhas REV01/REV08/BM REV04/REAJUSTE REV03) | aprovar, preenchendo você mesmo `aprovacao` em `config/controles.json` / corrigir valores | Sem isso, a importação no banco real é recusada (`CONTROLE_SEM_APROVACAO`). A simulação funciona. | Conferir cada valor na fonte e aprovar. | **Bloqueia** a importação real. Testes e demonstrações usam o perfil TESTE. **Decidida: D-231 (§41).** |
 | D-02 | Confirmar os vínculos explícitos da DEC-0001 (`config/decisoes.json`) | confirmar / ajustar | Define quais avisos da 06.2 ficam ligados à decisão. | Conferir os elementos citados. | Os vínculos atuais seguem como estão; nenhum novo é criado automaticamente. |
 | D-03 | Posição de MV-11, VTF-12 e VTF-16 | informar a coordenada com fonte / manter sem posição | Ficam fora do mapa, na bandeja "sem posição". | Obter da topografia. | Sem coordenada inventada. |
 
@@ -22,8 +22,8 @@ Cada decisão traz as opções, o impacto, a recomendação e **o que fica bloqu
 
 | ID | Decisão | Opções | Impacto | Recomendação | Provisório / bloqueado |
 |---|---|---|---|---|---|
-| D-10 | Distribuição dos perfis (quem é administração, engenharia, almoxarifado, equipe, topografia, cadastro) e o que cada perfil pode fazer | aprovar a matriz de `config/perfis.json` / ajustar | Define quem lança, verifica, confere e corrige. | Revisar a matriz proposta; criar os usuários reais você mesmo (`python usuarios.py criar`). | **PROVISÓRIA**: matriz proposta em uso nos testes. Nenhum usuário real é criado pelo sistema. |
-| D-11 | Quem pode verificar intervalos e soldas, e se precisa ser de perfil diferente de quem informou | mesmo perfil, pessoa diferente (hoje) / perfil específico (engenharia/fiscalização interna) | Segregação de funções. | Verificação só por engenharia, pessoa diferente. | **PROVISÓRIA**: pessoa diferente (usuário da sessão) e permissão `verificar`. |
+| D-10 | Distribuição dos perfis (quem é administração, engenharia, almoxarifado, equipe, topografia, cadastro) e o que cada perfil pode fazer | aprovar a matriz de `config/perfis.json` / ajustar | Define quem lança, verifica, confere e corrige. | Revisar a matriz proposta; criar os usuários reais você mesmo (`python usuarios.py criar`). | **PROVISÓRIA**: matriz proposta em uso nos testes. Nenhum usuário real é criado pelo sistema. **Decidida: D-232 (§41).** |
+| D-11 | Quem pode verificar intervalos e soldas, e se precisa ser de perfil diferente de quem informou | mesmo perfil, pessoa diferente (hoje) / perfil específico (engenharia/fiscalização interna) | Segregação de funções. | Verificação só por engenharia, pessoa diferente. | **PROVISÓRIA**: pessoa diferente (usuário da sessão) e permissão `verificar`. **Decidida: D-232 (§41).** |
 
 ## 3. Campo e cadastro
 
@@ -33,7 +33,7 @@ Cada decisão traz as opções, o impacto, a recomendação e **o que fica bloqu
 | D-13 | Herança da foto de sinalização pelo nó (D3) | qualquer data (hoje) / mesma data / janela de N dias | Evidência de sinalização no dia do serviço. | Mesma data ou janela de 1 dia. | **PROVISÓRIA**: sem conferência de data. |
 | D-14 | Conferência interna obrigatória antes do protocolo no GDOC | opcional (hoje; só NÃO CONFORME bloqueia) / obrigatória | Reduz negativas no GDOC. | Obrigatória. | **PROVISÓRIA**: a falta é pendência. |
 | D-15 | Levantamento de campo completo antes de enviar à empresa de cadastro | alerta (hoje) / bloqueio | — | Bloqueio. | **PROVISÓRIA**: alerta. |
-| D-16 | Retificação depois do OK interno | recusada (hoje) / permitida com estorno da proposta de medição de TESTE e volta da esteira | O OK já gerou proposta e entrada na esteira. | Permitir só antes do fechamento da medição, com estorno da proposta. | **BLOQUEADA** depois do OK. |
+| D-16 | Retificação depois do OK interno | recusada (hoje) / permitida com estorno da proposta de medição de TESTE e volta da esteira | O OK já gerou proposta e entrada na esteira. | Permitir só antes do fechamento da medição, com estorno da proposta. | **BLOQUEADA** depois do OK. **Decidida: D-235 (§41).** |
 | D-17 | Roteiro da conferência interna do cadastro (6 itens) | aprovar / ajustar | — | Ajustar aos critérios da Ankara. | **PROVISÓRIA**: 6 itens propostos. |
 | D-18 | Verificação dos intervalos e soldas exigida antes do OK interno | não (hoje) / sim | — | Sim. | **PROVISÓRIA**: não exigida. |
 | D-20 | Liberação topográfica antes do assentamento | alerta / bloqueio | Evita vala fora da locação. | Alerta no início; bloqueio depois do treinamento. | **DECIDIDA pelo responsável em 23/10/2026: bloqueio.** A ordem topografia → serviço → cadastro é obrigatória (seção 10, D-115). |
@@ -54,18 +54,18 @@ Cada decisão traz as opções, o impacto, a recomendação e **o que fica bloqu
 
 | ID | Decisão | Opções | Impacto | Recomendação | Provisório / bloqueado |
 |---|---|---|---|---|---|
-| D-30 | A fiscalização aceita medir rede por intervalo dentro do mês, ou só trecho completo? | intervalo / trecho completo (hoje) | Define a apuração mensal. | Perguntar à fiscalização da Caesb. | **PROVISÓRIA**: só trecho completo (OK interno). Apuração por intervalo só como conferência. |
-| D-31 | Item de BM e regra de quantidade das soldas | — | — | Precisa de fonte. | **BLOQUEADA**: SOLDA fica PENDENTE. |
-| D-50 | Item de BM dos 14 serviços sem item comprovado (lastro, areia, reaterro, carga, escoramento, transporte, sondagem, tapume, sinalização, passadiços, recomposição) | — | — | Precisa de fonte ou composição da Caesb. | **BLOQUEADA**: PENDENTE, fora do valor. |
-| D-51 | Divisão da escavação mecanizada entre 5.4.11/5.4.13 e 5.4.15/5.4.14 | critério de campo / medição por item | — | — | Simulação marcada como estimativa; **bloqueia** a medição oficial. |
-| D-52 | Itens 5.16.x para os 4 trechos MND localizados | — | — | — | **BLOQUEADA**: assentamento MND PENDENTE; sem substituição por vala. |
-| D-53 | Itens do BM em cada categoria do SL0327 (§7.1, §7.2, §7.3) | — | — | Gerar lista candidata para você marcar. | **BLOQUEADA**: material PENDENTE. |
-| D-54 | Regime das conexões PEAD e regime normal de material (cláusula 2.16 do Edital) | — | — | Ler a 2.16 e o TR. | **BLOQUEADA**. |
-| D-55 | Revisão que vale para a parcela elegível do reajuste (REV03 × REV04) e pedido de reajuste protocolado | — | — | — | Simulação marcada como hipótese; **bloqueia** a oficial. |
-| D-56 | Liberação da medição oficial e do modelo `01ª MC` | — | Só depois de D-30…D-55 e da validação do acesso. | — | **BLOQUEADA** (`medicao_oficial_liberada = NAO`). |
-| D-57 | Teto por subgrupo: regra contratual ou controle interno? | — | Hoje desconta o excedente na simulação. | — | Hipótese listada. |
-| D-58 | Critério da medição do cadastro (2.2_5.2.1) e se o memorando ESET é exigido | — | — | — | **PROVISÓRIA**: mede na etapa 6 da esteira, na medição de TESTE. |
-| D-59 | Conferência interna da medição pela engenharia antes do fechamento: obrigatória? roteiro? pessoa diferente de quem deu o OK interno? | obrigatória com roteiro de 5 itens (hoje) / opcional / obrigatória e por outra pessoa | Evita fechar com duplicidade ou evidência perdida; a conferência deixa de valer se um lançamento mudar. | Obrigatória; roteiro ajustado pela Ankara; outra pessoa quando houver dois engenheiros. | **PROVISÓRIA**: obrigatória (CONFORME e vigente), roteiro de 5 itens, sem exigir outra pessoa. A CONFORME é recusada com duplicidade ou foto obrigatória ausente. |
+| D-30 | A fiscalização aceita medir rede por intervalo dentro do mês, ou só trecho completo? | intervalo / trecho completo (hoje) | Define a apuração mensal. | Perguntar à fiscalização da Caesb. | **PROVISÓRIA**: só trecho completo (OK interno). Apuração por intervalo só como conferência. **Decidida: D-236 (§41).** |
+| D-31 | Item de BM e regra de quantidade das soldas | — | — | Precisa de fonte. | **BLOQUEADA**: SOLDA fica PENDENTE. **Decidida: D-230 (§40).** |
+| D-50 | Item de BM dos 14 serviços sem item comprovado (lastro, areia, reaterro, carga, escoramento, transporte, sondagem, tapume, sinalização, passadiços, recomposição) | — | — | Precisa de fonte ou composição da Caesb. | **BLOQUEADA**: PENDENTE, fora do valor. **Decidida: D-249 e D-250 (§41).** |
+| D-51 | Divisão da escavação mecanizada entre 5.4.11/5.4.13 e 5.4.15/5.4.14 | critério de campo / medição por item | — | — | Simulação marcada como estimativa; **bloqueia** a medição oficial. **Decidida: D-237 (§41).** |
+| D-52 | Itens 5.16.x para os 4 trechos MND localizados | — | — | — | **BLOQUEADA**: assentamento MND PENDENTE; sem substituição por vala. **Decidida: D-238 (§41).** |
+| D-53 | Itens do BM em cada categoria do SL0327 (§7.1, §7.2, §7.3) | — | — | Gerar lista candidata para você marcar. | **BLOQUEADA**: material PENDENTE. **Decidida: D-239 (§41).** |
+| D-54 | Regime das conexões PEAD e regime normal de material (cláusula 2.16 do Edital) | — | — | Ler a 2.16 e o TR. | **BLOQUEADA**. **Decidida: D-239 (§41).** |
+| D-55 | Revisão que vale para a parcela elegível do reajuste (REV03 × REV04) e pedido de reajuste protocolado | — | — | — | Simulação marcada como hipótese; **bloqueia** a oficial. **Decidida: D-233 (§41).** |
+| D-56 | Liberação da medição oficial e do modelo `01ª MC` | — | Só depois de D-30…D-55 e da validação do acesso. | — | **BLOQUEADA** (`medicao_oficial_liberada = NAO`). Depois das decisões de 18/11 (§41), falta implementar D-235 a D-237, D-239, D-240, D-242, D-244 e D-245 e receber a resposta do ofício (D-248). |
+| D-57 | Teto por subgrupo: regra contratual ou controle interno? | — | Hoje desconta o excedente na simulação. | — | Hipótese listada. **Decidida: D-248 (§41).** |
+| D-58 | Critério da medição do cadastro (2.2_5.2.1) e se o memorando ESET é exigido | — | — | — | **PROVISÓRIA**: mede na etapa 6 da esteira, na medição de TESTE. **Decidida: D-241 (§41).** |
+| D-59 | Conferência interna da medição pela engenharia antes do fechamento: obrigatória? roteiro? pessoa diferente de quem deu o OK interno? | obrigatória com roteiro de 5 itens (hoje) / opcional / obrigatória e por outra pessoa | Evita fechar com duplicidade ou evidência perdida; a conferência deixa de valer se um lançamento mudar. | Obrigatória; roteiro ajustado pela Ankara; outra pessoa quando houver dois engenheiros. | **PROVISÓRIA**: obrigatória (CONFORME e vigente), roteiro de 5 itens, sem exigir outra pessoa. A CONFORME é recusada com duplicidade ou foto obrigatória ausente. **Decidida: D-234 (§41).** |
 
 ## 6. Implantação
 
@@ -111,7 +111,7 @@ Guias: `docs/MODULO_B_CAMPO.md` (aba Apropriação direta) e `docs/MODULO_E_MEDI
 | ID | Decisão | Opções | Impacto | Recomendação | Provisório / bloqueado |
 |---|---|---|---|---|---|
 | D-90 | Lançamento sem nota de serviço | só a NS / NS + apropriação direta no item do orçamento | O canteiro feito por equipe de outra obra e os gastos do canteiro não vêm por NS e também entram na medição. | Duas abas no Lançamento do dia. | **DECIDIDA em 21 e 22/10/2026 pelo responsável:** aba Apropriação direta, só Engenharia e Administração (`apropriacao`); item como no BM Vertical ou pela busca única; data não futura; pelo menos uma evidência; quem executou (equipe da obra, de outra obra da Ankara, terceiro); estorno com motivo. |
-| D-91 | Situação do item na base de custo | várias situações / só aprovado e a aprovar | Item com código provisório ou fora do BM não pode ser medido. | Duas situações; a origem do código como informação. | **DECIDIDA pelo responsável:** aprovado = base Caesb, SINAPI, SICRO (contratuais, do P0) ou código oficial registrado; a aprovar = os 16 XX e os itens novos. Vale para toda a medição: o lançamento das gavetas 1 a 4 num item a aprovar fica PENDENTE (`ITEM_A_APROVAR`) e entra sozinho quando o código é registrado. A planilha do BM não muda (`codigos_oficiais`). |
+| D-91 | Situação do item na base de custo | várias situações / só aprovado e a aprovar | Item com código provisório ou fora do BM não pode ser medido. | Duas situações; a origem do código como informação. | **DECIDIDA pelo responsável:** aprovado = base Caesb, SINAPI, SICRO (contratuais, do P0) ou código oficial registrado; a aprovar = os 16 XX e os itens novos (**mudou em 04/11/2026, D-205:** os XX estão na base Caesb 01/2025; a aprovar = código vazio ou fora do formato e os itens novos). Vale para toda a medição: o lançamento das gavetas 1 a 4 num item a aprovar fica PENDENTE (`ITEM_A_APROVAR`) e entra sozinho quando o código é registrado. A planilha do BM não muda (`codigos_oficiais`). |
 | D-92 | Quantidade do item novo aprovado | entra inteiro / exige a quantidade aprovada no ofício | O item novo não tem quantidade no BM; sem ela, não há "acima da contratada". | Pedir a quantidade aprovada no ofício e tratá-la como a contratada. | **PROVISÓRIA:** aprovado com código e preço, entra inteiro na gaveta 5 (sem a restrição b). **Pergunta ao responsável.** |
 | D-93 | Quantidade acima do contrato nas gavetas 1 a 4 | continua proposta com alerta / vai para a lista com restrição | Hoje o acumulado acima do contrato fica no valor, com alerta, e o teto do subgrupo desconta a simulação. | Manter como está até a decisão; a lista "b" já mostra o excedente das apropriações. | **PROVISÓRIA:** só o excedente da apropriação vai para a lista "acima da contratada no BM"; as gavetas 1 a 4 não mudaram. |
 | D-94 | Material na lista com restrição | sem valor / com o preço do item do BM | O material do OK interno de nós ficava PENDENTE sem item; o valor parado não aparecia. | Guardar o item no lançamento PENDENTE de material. | **PROVISÓRIA:** o lançamento de material passa a guardar o item (continua PENDENTE, `MATERIAL_SEM_REGIME`); o material recebido e aplicado do almoxarifado, sem item do BM, segue só na elegibilidade. Os itens de material do canteiro (ex.: locação de contêiner, fossa) também ficam parados até a matriz de regimes. |
@@ -236,12 +236,12 @@ Padrões adotados na medição (para você confirmar):
 
 | ID | Decisão | Opções | Impacto | Recomendação | Provisório / bloqueado |
 |---|---|---|---|---|---|
-| D-152 | Medições anteriores no BM vertical | fórmula para a MC de cada mês / valor congelado | O comentário do modelo pede manter a fórmula de cada mês (uma aba nª MC por mês na pasta); isso repetiria todas as fotos de todos os meses no arquivo. | Valor congelado (SKILL §3.2). | **PROVISÓRIA:** a coluna de cada medição anterior recebe a quantidade como valor, congelada no fechamento (inclusive a ADM daquele mês); só a coluna do mês tem a fórmula para a nª MC. As memórias dos meses anteriores ficam nos pacotes de cada mês. |
-| D-153 | Memória de cálculo de cada trecho | estacas encadeadas (a final de uma linha é a inicial da próxima) / cada trecho da estaca 0 | Os trechos do Morro da Cruz não são uma rede contínua estaqueada. | Cada trecho da estaca 0. | **PROVISÓRIA:** em metro, trecho inteiro: estaca 0 + 0,00 até a estaca do fim (20 m por estaca), quantidade 1, sub-total = distância. Outras unidades: a quantidade direta (sub-total = quantidade) e o trecho, os nós e a extensão no ponto de referência. Mais de 66 linhas viram folhas de continuação com a mesma chave (o SUMIFS do vertical soma as duas). |
-| D-154 | Juntada impressa | como o modelo (A4 a 50 %, duas páginas de largura) / uma página de largura | — | Uma página de largura. | **PROVISÓRIA:** a juntada sai com as linhas dos itens sem medição no mês ocultas (grupos e subgrupos aparecem quando têm item medido), as colunas das outras medições ocultas e a impressão numa página de largura (A4 paisagem). O vertical e as outras abas imprimem como no modelo; cada folha da MC numa página. |
-| D-155 | Período no cabeçalho | o do sistema / o do modelo | O modelo calcula o período de cada medição pela data da OS (01/10/2026) e o prazo (540 dias), na aba REAJUSTE. | O do modelo, com aviso. | **PROVISÓRIA:** o cabeçalho mostra o período do modelo; se o período da medição no sistema for outro, o aviso diz os dois. |
-| D-156 | Equipe da folha da ADM | nomes fixos / do cadastro de usuários | — | Do cadastro. | **PROVISÓRIA:** na justificativa da folha da ADM, "EQUIPE ADMINISTRATIVA/ENGENHARIA DA OBRA" e os nomes ativos de Engenharia, Administração, Supervisão, Planejamento, Almoxarifado e RH, lidos do cadastro na hora de gerar (nada fica no modelo nem no repositório). |
-| D-157 | BM em `planilhas/` diferente do importado | gerar assim mesmo / recusar | As linhas do vertical vêm do BM importado. | Recusar. | **PROVISÓRIA:** o pacote confere o SHA-256 do BM em `planilhas/` com o último importado (`fontes_arquivo`) e recusa se forem diferentes. |
+| D-152 | Medições anteriores no BM vertical | fórmula para a MC de cada mês / valor congelado | O comentário do modelo pede manter a fórmula de cada mês (uma aba nª MC por mês na pasta); isso repetiria todas as fotos de todos os meses no arquivo. | Valor congelado (SKILL §3.2). | **PROVISÓRIA:** a coluna de cada medição anterior recebe a quantidade como valor, congelada no fechamento (inclusive a ADM daquele mês); só a coluna do mês tem a fórmula para a nª MC. As memórias dos meses anteriores ficam nos pacotes de cada mês. **Decidida: D-242 (§41).** |
+| D-153 | Memória de cálculo de cada trecho | estacas encadeadas (a final de uma linha é a inicial da próxima) / cada trecho da estaca 0 | Os trechos do Morro da Cruz não são uma rede contínua estaqueada. | Cada trecho da estaca 0. | **PROVISÓRIA:** em metro, trecho inteiro: estaca 0 + 0,00 até a estaca do fim (20 m por estaca), quantidade 1, sub-total = distância. Outras unidades: a quantidade direta (sub-total = quantidade) e o trecho, os nós e a extensão no ponto de referência. Mais de 66 linhas viram folhas de continuação com a mesma chave (o SUMIFS do vertical soma as duas). **Decidida: D-243 (§41).** |
+| D-154 | Juntada impressa | como o modelo (A4 a 50 %, duas páginas de largura) / uma página de largura | — | Uma página de largura. | **PROVISÓRIA:** a juntada sai com as linhas dos itens sem medição no mês ocultas (grupos e subgrupos aparecem quando têm item medido), as colunas das outras medições ocultas e a impressão numa página de largura (A4 paisagem). O vertical e as outras abas imprimem como no modelo; cada folha da MC numa página. **Decidida: D-244 (§41).** |
+| D-155 | Período no cabeçalho | o do sistema / o do modelo | O modelo calcula o período de cada medição pela data da OS (01/10/2026) e o prazo (540 dias), na aba REAJUSTE. | O do modelo, com aviso. | **PROVISÓRIA:** o cabeçalho mostra o período do modelo; se o período da medição no sistema for outro, o aviso diz os dois. **Decidida: D-245 (§41).** |
+| D-156 | Equipe da folha da ADM | nomes fixos / do cadastro de usuários | — | Do cadastro. | **PROVISÓRIA:** na justificativa da folha da ADM, "EQUIPE ADMINISTRATIVA/ENGENHARIA DA OBRA" e os nomes ativos de Engenharia, Administração, Supervisão, Planejamento, Almoxarifado e RH, lidos do cadastro na hora de gerar (nada fica no modelo nem no repositório). **Decidida: D-246 (§41).** |
+| D-157 | BM em `planilhas/` diferente do importado | gerar assim mesmo / recusar | As linhas do vertical vêm do BM importado. | Recusar. | **PROVISÓRIA:** o pacote confere o SHA-256 do BM em `planilhas/` com o último importado (`fontes_arquivo`) e recusa se forem diferentes. **Decidida: D-247 (§41).** |
 
 Guia: `pacote_medicao.py` (dados e preenchimento), `xlsx_modelo.py` (edição do .xlsx por dentro), rotas `GET /api/medicao/pacote`, `POST /api/medicao/folha` e `GET /api/medicao/pacote/baixar`, tabela `medicao_folhas` (esquema v21, `preparar_v21`), testes `tests/test_pacote_medicao.py`.
 
@@ -372,4 +372,298 @@ Guia: `mapa_geral.py` (`CORRECAO_VETOR_M`, `_corrigir_vetores`), `coordenadas.py
 |---|---|---|---|---|---|
 | D-201 | O vetor da PB25 deslocado no HTML e as coordenadas na ficha | deixar a pendência / corrigir só o que a tela desenha · ficha sem coordenada / com as coordenadas reais | A visão geral mostrava cópias fora do lugar de 3 trechos (TR031 e TR032 da PB22 e TR001 da PB25), a 37,7 m do lugar: pareciam trechos que não existem. | Corrigir na tela e mostrar as coordenadas. | **Decidido pelo responsável (03/11/2026):** a tela leva o vetor da PB25 1,81 m para leste e 37,68 m para sul (medido contra a PB22 nos mesmos trechos; resíduo médio de 3 cm). O HTML do projeto não é alterado e a foto da PB25 fica onde estava. A ficha do trecho mostra as duas pontas (nó, E e N da 06.1 e "abrir no mapa") e a do nó, E e N da 06.2, como no HTML do projeto. Conferência: sistema = 06.1 nos 12 DE (110.686,03 m); desenho 0,12 % abaixo da linha da 06.1; BM 533,17 m acima, já explicado na conciliação de 17/10 (pendentes: os 78,25 m de DE 160 e o DE 125 no item 5.8.37). |
 | D-202 | Trecho com uma parte em VCA e outra em MND, sem nó entre elas (muda a D-187 da topologia, decisão 9.1 de 20/10/2026) | um só trecho físico / dois trechos | Juntos, o pedaço MND (outro método, outra equipe, itens 5.16.x do BM) aparecia como um trecho só com o VCA ao lado. | Dois trechos. | **Decidido pelo responsável (03/11/2026):** as 5 junções no "LIMITE DA TRAVESSIA MND" passam a NAO_JUNTAR em `config/topologia.json`; as 4 travessias da 06.1 (Zona02_PB04_Rede_TR036, Zona09_PB13_Rede_TR012, Zona09_PB16_Rede_TR002 e TR021; 291,26 m, DE 63) ficam sozinhas no trecho físico, e o limite do MND deixa de ser pendência "ponta sem conexão". A divisa de zona continua juntando. **A NS que passa pelo limite** (de um nó do VCA a outro, atravessando o MND) vira um segmento por trecho físico: a distância da NS é dividida na proporção do projeto; na NS do dia mais curta (execução parcial), ela enche os trechos na ordem e para onde a execução parou (`topologia.limites_mnd`, `notas_servico._dividir_mnd`). **Conferido nas 25 PBs (03/11/2026):** pelos rótulos "MND L=…" e pelo símbolo do MND (o contorno duplo em volta do tubo), o projeto marca só essas 4 travessias; nenhum trecho VCA tem o símbolo. **Em aberto:** o BM tem 6.978,95 m de MND em 7 diâmetros (DE 63 a 315), e 6.687,69 m deles não têm lugar no desenho. |
-| D-203 | NS no modelo da topografia: a planilha (.xls ou .xlsx) como a topografia entrega, sem o PDF, e o croqui em PDF | só o PDF no modelo Caesb / também a planilha da topografia sozinha | A NS da topografia não entrava: a planilha era recusada (sem "NS nº" no cabeçalho) e o PDF exportado dela não fecha as contas do modelo Caesb (sem segmentos escritos nem RESUMO). | Ler a planilha da topografia. | **Decidido pelo responsável (01/12/2026):** a planilha é o documento da NS (`ns_topografia.py`); o PDF, quando vem junto, fica como cópia. Uma aba por folha; as folhas com o mesmo título de rede viram um grupo; o elemento repetido no fim de trecho e na virada de folha é juntado. Sem número de NS, a nota é identificada pela rede e pelas estacas de começo e fim ("SUB ADUTORA REDE 4 PEAD 225MM (0+0,00 A 87+15,00)"): outra NS da mesma rede em outro pedaço é outra nota; a mesma rede no mesmo pedaço com outro conteúdo é a revisão e pede a anulação da anterior. Com o contrato em branco, vale o da obra (os dois aparecem como aviso). As contas do RESUMO dão lugar à T01 (soma das parciais = extensão) e à T02 (a OBSERVAÇÃO "estaca=elemento" bate com a linha). O croqui sem número de NS é conferido pela rede e pelo DN do título (só aviso). **Em aberto:** a topografia escreve "NÓ 86" e a 06.1 "NÓ86.1"; sem o ".1" o nó não é reconhecido, e o título sem zona e PB não diz onde procurar. Até decidir como os nomes da topografia casam com a 06.1, esses segmentos ficam de fora com o motivo e nada é liberado no mapa por eles. |
+
+## 23. Revisão da identificação do BM REV04 (04/11/2026)
+
+Pedido do responsável em 04/11/2026: o 5.14.3 (portão de veículos padrão Caesb), medido na 1ª medição, aparecia como
+"TUBO". Relatório: `docs/BM_REVISAO_IDENTIFICACAO_04-11-2026.md`.
+
+Guia: `planilhas/BM_MORRO_DA_CRUZ_REV04_IDENTIFICACAO_09-10-26.xlsx` (colunas B a L da principal e F a P da vertical),
+`config/controles.json` (CTRL-02) e `nuvem.py` (`planilhas_novas`, `_atualizar_demonstracao`). Testes:
+`tests/test_bm_identificacao.py` e `tests/test_nuvem.py`.
+
+| ID | Decisão | Opções | Impacto | Recomendação | Provisório / bloqueado |
+|---|---|---|---|---|---|
+| D-203 | Identificação da Ankara no BM que não diz o que é o item | deixar / corrigir na planilha do repositório e no site | A descrição curta e o tipo vão para o pacote da Caesb, para a apropriação e para as buscas do sistema: "TUBO" no portão, "CAIXA D'ÁGUA" no hidrante, "HIDRÔMETRO" no kit cavalete. | Corrigir. | **Pedido pelo responsável (04/11/2026):** 23 itens corrigidos nas duas abas (descrição curta, tipo, diâmetro, material e grupo Ankara). Código, descrição e unidade da Caesb, quantidade, preço, classificação e fórmulas não mudam (P0 igual). O BM novo tem outro SHA-256: conjunto de controles novo, CTRL-02, com os mesmos valores do CTRL-01 e a aprovação PENDENTE (D-01). A demonstração na nuvem se reimporta sozinha ao recarregar quando uma planilha do repositório muda; se reprovar, abre como estava. **A confirmar com a Caesb:** as unidades do 1.14.31 (M), 1.14.57 (pç) e 1.16.1 (M). |
+
+## 24. A 1ª medição pela apropriação direta (04/11/2026)
+
+Pedido do responsável ao simular a 1ª medição no site: as apropriações tinham entrado com a data do registro
+(03/11/2026), e não com a data do serviço (outubro). A busca mostrava o mesmo item várias vezes. Itens que estão na base
+de custos da Caesb apareciam "a aprovar".
+
+Guia: `apropriacao.py` (`corrigir_data`), `schema.sql` (`apropriacao_correcoes`, esquema v23, `importacao.preparar_v23`),
+`regras.origem_codigo` (`FORMATO_CAESB`) e `web/apropriacao.js` (`aprGrupo`, "Corrigir data"). Teste:
+`tests/test_apropriacao.py`.
+
+| ID | Decisão | Opções | Impacto | Recomendação | Provisório / bloqueado |
+|---|---|---|---|---|---|
+| D-204 | Data errada numa apropriação direta | só estorno e lançamento novo / corrigir a data | Com a data do registro, a apropriação cai na medição do mês seguinte, e relançar obriga a mandar as fotos de novo. | Corrigir a data, sem apagar nada. | **Pedido pelo responsável (04/11/2026):** "Corrigir data" em cada apropriação. Pede a data do serviço e o motivo; a data de antes fica em `apropriacao_correcoes` e aparece no cartão. Item, quantidade e evidências ficam. Parada, a apropriação vai sozinha para a medição de teste aberta da data nova. Já proposta numa medição, só muda se a data nova for da mesma medição: fechada nunca muda (D-16), e trocar de medição continua sendo estorno. Na busca, cada resultado diz o orçamento parcial ("Canteiro · serviço (1.2)", "Redes · serviço (2.2)"…), e o do grupo escolhido vem primeiro: o mesmo item do BM está em vários orçamentos parciais da vertical. |
+| D-205 | Códigos do BM com "X" (muda a D-91) | provisórios, a aprovar / da base Caesb | Os 14 códigos com X (16 itens da vertical, como 8008508024X238, o plano de resíduos) ficavam "a aprovar", e a medição os segurava. | Base Caesb. | **Decidido pelo responsável (04/11/2026), com a base de custos da Caesb:** os 14 estão no orçamento da Caesb desta obra (juntada 1426, Tabela de Engenharia DF, data-base 01/2025: orçamento sem desoneração, curva ABC e orçamentos parciais), com o mesmo preço do BM; o 8008508024X238 também foi conferido no sistema de custos da Caesb. São aprovados, origem "base Caesb". Provisório agora é só o código vazio ou fora dos formatos da Caesb (como "A DEFINIR", numa revisão futura do BM); o registro do código oficial continua para esse caso. |
+| D-206 | As fotos da apropriação direta na memória de cálculo | só fotos dos trechos e nós / também as evidências da apropriação | As 5 folhas da 1ª MC saíam com "0 foto(s)" e "sem foto na galeria", embora cada apropriação tivesse fotos: a galeria só procurava fotos dos trechos e nós, e a evidência da apropriação fica nos documentos. | Usar as evidências. | **Pedido pelo responsável (04/11/2026):** as imagens anexadas às apropriações da gaveta 5 são candidatas da galeria da folha do item (sugeridas, as 6 mais recentes; a engenharia troca). O carimbo da foto diz "APROPRIAÇÃO Nº n · data". PDF não entra na galeria: é imagem só (um plano em PDF precisa de uma foto ou print para a galeria). `pacote_medicao._candidatas_apropriacao` (id negativo = documento), `_bytes_foto`. |
+
+
+## 25. O relatório mensal em PDF, no lugar da planilha da tela Relatórios (04/11/2026)
+
+Pedido do responsável, depois do RM 01/2026 REV01 montado à mão: "qnd eu peço o relatório do mês no site é pra sair um
+pdf como esse e num um xlsx". O RM REV01 tem os capítulos do RM do Lago Sul e o visual do relatório de conexões.
+
+Guia: `relatorio_mensal.py` (dados e capítulos), `pdf_simples.py` (o PDF sem dependência nova), `config/relatorio_mensal.json`
+(dados de empresa e de contrato, sem dado pessoal), `server.py` (`/api/relatorios/mensal`), `web/index.html` e `web/app.js`
+(tela Relatórios). Testes: `tests/test_relatorio_mensal.py` e `tests/test_relatorios.py`.
+
+| ID | Decisão | Opções | Impacto | Recomendação | Provisório / bloqueado |
+|---|---|---|---|---|---|
+| D-207 | O arquivo da tela Relatórios | planilha (MATERIAIS, AVANÇO, PENDÊNCIAS, FALTANTES) / o relatório mensal em PDF / os dois | A planilha não servia para mandar à Caesb. O RM era montado à mão, em Word. | Trocar pelo PDF. | **Pedido e escolhido pelo responsável (04/11/2026):** o botão "Exportar .xlsx" e a rota `/api/relatorios/exportar` saíram. A tela tem a escolha da medição e o botão "Relatório mensal (PDF)" (`GET /api/relatorios/mensal?id=`, tela Relatórios, auditado). O período é o da medição escolhida. O PDF sai pronto, sem passar pelo Word (muda a D-146). Os painéis da tela (avanço, pendências, ciclo do material) continuam iguais. |
+| D-208 | Conteúdo e fontes do PDF | só o que tem no sistema / com dados digitados no mês | O RM tem dados que o sistema ainda não guarda. | Tudo do banco; o resto PENDENTE. | **Escolhido pelo responsável (04/11/2026):** capítulos do Lago Sul (1 a 19), visual do relatório de conexões (capa com o mapa das zonas, cabeçalho com o logo e 3 campos, Arial Narrow, títulos vinho, tabelas azul-marinho, borda dupla). Valores e itens como o pacote no BM REV04 (juntada, ADM proporcional); previsto da aba GRÁFICOS do BM; semanas como no modelo (a 1ª leva os dias antes da 1ª segunda-feira); equipes, efetivo, funções e máquinas pelo check-in; tubos da Caesb pelo almoxarifado; locação, cadastro aprovado e execução por diâmetro; mapas vetoriais do traçado (capa, figura 01, croqui de cada semana com zoom, mapa iluminado); **todas as fotos do mês** (campo e apropriação direta, 6 por página, até 60, com o carimbo). CNO, vigência, responsáveis, layout e instalações do canteiro saem PENDENTE em amarelo (a tela "Dados do contrato" da D-145 fica para depois). IDA e SAOB entram como no RM REV01, sem vistoria registrada (muda a D-149). Medição de teste sai marcada "MEDIÇÃO DE TESTE – NÃO OFICIAL" em toda página (D-56). |
+
+## 26. Fundo contínuo de ruas e enquadramento da prancha 01 (04/11/2026)
+
+Após ler os PRs #2, #6, #7, #9, #15 a #18 e #22 a #25, o responsável confirmou que as cores e opções atuais devem
+continuar: situação no Mapa iluminado; diâmetro ou programação do dia na Programação. Esta decisão troca o fundo padrão
+e amplia a área visível. Preserva as interações da D-185/D-186, a frente Subadutora, os nós automáticos, a equipe da
+zona, as etiquetas por equipe, a correção PB25 (D-201) e a separação MND/VCA (D-202).
+
+| ID | Decisão | Opções | Impacto | Recomendação | Provisório / bloqueado |
+|---|---|---|---|---|---|
+| D-209 | Fundo e área dos mapas do webapp | satélite recortado nas zonas / ruas contínuas no retângulo da prancha 01 | O recorte deixava áreas sem fundo e não mostrava o canteiro no contexto da obra. | Ruas contínuas gratuitas. | **Decidido pelo responsável (04/11/2026):** Mapa iluminado e Almoxarifado › Programação usam OpenStreetMap online como padrão, inclusive fora das zonas; sem custo, chave, biblioteca nova, curvas de nível ou imagens estáticas do CAD. O limite vem do viewport 381C4 do layout 01 do DWG, registrado em `config/mapa_contexto.json`. A visão geral mostra esse retângulo inteiro; no formato da tela sobra só a margem necessária para encaixá-lo. O centro e o zoom são limitados à prancha, inclusive na vista salva, busca e animações. O polígono A–F do canteiro vem do DWG; toque/teclado só destaca e aproxima, sem mudar a seleção ou abrir operação. O fundo não é o serviço Esri autenticado do AutoCAD: usa o OpenStreetMap público, para cumprir custo zero. Zonas suaves e cores atuais preservadas; contorno sob os traços claros mantém a leitura. Satélite escuro/claro e sem fundo continuam como alternativas. Depende de internet; sem fundo disponível a rede continua utilizável e o aviso permite tentar novamente. |
+
+O navegador pede somente tiles da vista atual, quando o gesto termina, com cache HTTP normal e atribuição visível.
+Não há proxy no PythonAnywhere, download offline, arquivo de tiles, pré-busca de níveis nem pedido da cópia leve do gesto.
+A projeção do fundo é Web Mercator → SIRGAS 2000 / UTM 23S → desenho REV02. A rede não é redesenhada a partir do DWG;
+o HTML de origem, as linhas da 06.1, a topologia, as quantidades e o banco não mudam.
+
+Guia: `docs/MAPA_RUAS_PRANCHA01.md`; `mapa_contexto.py`, `web/mapa_fundo.js`. Testes de projeção, limites e canteiro:
+`tests/test_mapa_fundo.py`; regressões das seleções, frentes e PB25 nos testes existentes.
+
+## 27. NS de topografia com o bloco "LIBERAÇÃO TOPOGRÁFICA" (05/11/2026)
+
+Pergunta do responsável ao enviar as NS de teste 7001 a 7012: por que todas ficaram "precisa conferir"? A leitura estava
+certa (todos os segmentos casaram sozinhos com os trechos), mas a conferência do tipo procurava a palavra TOPOGRAFIA
+dentro do bloco, e o bloco dizia "LIBERAÇÃO TOPOGRÁFICA": falso aviso "confira o tipo".
+
+Guia: `notas_servico.py` (`RAIZES_TIPO`, `tipo_confere`). Teste: `tests/test_notas_servico.py`
+(`test_bloco_liberacao_topografica_confere_com_topografia`).
+
+| ID | Decisão | Opções | Impacto | Recomendação | Provisório / bloqueado |
+|---|---|---|---|---|---|
+| D-210 | Como o tipo escolhido confere com o bloco da NS | a palavra inteira (TOPOGRAFIA, CADASTRO) / a raiz da palavra | Com a palavra inteira, toda NS de "LIBERAÇÃO TOPOGRÁFICA" (ou "CADASTRAL") pede conferência sem motivo. | A raiz. | **Correção (05/11/2026):** TOPOGRAF ou LOCAÇÃO para topografia; CADASTR para cadastro. Bloco vazio não gera aviso. Bloco de outro tipo continua avisando ("CADASTRO" na aba de topografia, e o contrário). Conferido com as NS 7003 a 7007 enviadas: sem aviso, todos os segmentos automáticos, e o registro grava 20.316 m de liberação sem pendência. |
+
+## 28. Contraste das etapas no Mapa iluminado (05/11/2026)
+
+O responsável mostrou a topografia quase invisível sobre o fundo de ruas e pediu para distinguir facilmente cada
+trabalho já registrado. Esta decisão atualiza a apresentação da D-209, depois dos PRs #29 e #30.
+
+| ID | Decisão | Opções | Impacto | Recomendação | Provisório / bloqueado |
+|---|---|---|---|---|---|
+| D-211 | Leitura das etapas do Mapa iluminado | tons pastel e traços iguais / cores saturadas e destaque do trabalho registrado | O azul-claro da liberação se confundia com as zonas e o fundo de ruas. | Cores fortes, traço contínuo mais largo para etapas registradas e contorno de contraste. | **Decidido pelo responsável:** topografia em azul forte; execução em laranja; informado em amarelo-ocre; verificado em rosa; cadastro de campo em ciano; pronto em branco com borda escura; OK interno em roxo; cadastro em andamento em lilás; aprovação Caesb em verde. Não iniciado continua cinza, fino e tracejado. O contorno funciona em Ruas, satélite claro/escuro e sem fundo, também na cópia leve do gesto. A legenda e os nós usam a mesma paleta. Não muda o cálculo das etapas, verificação, aprovações, filtros, foco/seleção, equipe, topologia ou as cores DE/programação de Dados da obra. |
+
+Código: `web/iluminado.js`, `web/mapa_fundo.js`, `web/app.css`. Conferência visual e de interação:
+`ferramentas/desempenho/conferir_contraste_iluminado.cjs`. Verde continua exclusivo do cadastro aprovado pela Caesb;
+cadastro de campo não cria aprovação nem verificação.
+
+## 29. Cadastro manual das equipes e composição (05/11/2026)
+
+O responsável definiu seis equipes iniciais no planejamento: duas Ankara, duas Empreiteiro 1 e duas Empreiteiro 2.
+Pediu criar cada equipe e designar os membros, permitir mais equipes no futuro e excluir todas as equipes atuais.
+
+| ID | Decisão | Opções | Impacto | Recomendação | Provisório / bloqueado |
+|---|---|---|---|---|---|
+| D-212 | Equipes da obra | uma equipe automática por zona / equipes criadas e compostas pelo usuário | Zonas e equipes estavam misturadas; importar o projeto recriava equipes e sugeria uma equipe pelo código da zona. | Cadastro manual independente das zonas. | **Decidido pelo responsável (05/11/2026):** o cadastro inicia sem equipes ativas. Nenhuma das seis é criada automaticamente. Engenharia/Administração cria cada equipe escolhendo Ankara, Empreiteiro 1 ou Empreiteiro 2 e designa os integrantes; siglas sequenciais A1, A2… / E1.1, E1.2… / E2.1, E2.2…, sem limite de duas por empresa. Equipe sem integrantes não recebe programação, liberação, NS do dia ou lançamentos novos. Todas as equipes anteriores saem das opções de novos serviços, preservando suas referências históricas. Reimportar planilhas não cria ou restaura equipes. |
+
+Esquema **v24**: `frentes` guarda as zonas/Subadutora/CH do projeto; as referências de `trechos`, `atividades` e
+`solicitacao_detalhes` passam a ela. A migração confere a cópia e a integridade, preserva os IDs, os lançamentos e as
+presenças anteriores e marca as equipes antigas como excluídas. Não atribui lançamentos antigos às novas equipes.
+Exclusão posterior também retira a equipe das operações sem apagar histórico. Os códigos não são reutilizados.
+
+Em **Equipes › Integrantes e máquinas**, criar a equipe, designar pessoa já cadastrada ou cadastrar nome/função e
+adicionar as máquinas. Uma pessoa pertence a uma equipe por vez; retiradas e mudanças exigem encerrar o check-in em
+que ela está presente. O login do encarregado continua vinculado em **Usuários e histórico**. Engenharia/Administração
+mantêm a permissão `equipes`; nenhum acesso novo foi concedido ao campo ou ao RH.
+
+Na Programação, uma equipe nova é escolhida explicitamente; não é inferida do nome da zona (substitui a sugestão
+automática da D-179 para o cadastro novo). As siglas completas aparecem nas etiquetas dos mapas, inclusive E1.1/E1.2.
+Os pedidos do encarregado continuam limitados às frentes programadas para a sua equipe ou com check-in aberto.
+
+Guia: `docs/EQUIPES_CADASTRO_MANUAL.md`; `equipes.py`, migração em `importacao.preparar_v24` e `web/equipes.js`.
+Testes: `tests/test_equipes.py` e regressões do campo, importação, programação, NS e permissões.
+
+
+
+## 30. Nota de serviço significa execução (05/11/2026)
+
+| ID | Decisão | Opções | Impacto | Recomendação | Provisório / bloqueado |
+|---|---|---|---|---|---|
+| D-213 | Envio da nota de serviço da equipe | separar plano da zona e NS do dia / um envio que informa execução | Uma nota aceita como planejamento não acendia o executado no mapa. | Uma única página Nota de serviço, com equipe e clima. | **Decidido pelo responsável:** se enviou a nota de serviço, o serviço já foi executado. Revoga a divisão da D-125 para o novo envio da obra. PDF + croqui registram execução informada, conforme os intervalos e etapas lidos; o mapa e a lista do supervisor usam esses registros. Topografia e Cadastro conservam seus fluxos. Notas antigas sem execução ganham Registrar execução, reaproveitando anexos após a escolha explícita de equipe e clima. Nenhuma execução, verificação ou aprovação é inventada. |
+
+Esquema **v25**: `ns_execucoes_origem` vincula o original histórico `SERVICO` ao registro `EXECUCAO`, com autor e data.
+A migração só cria a tabela. Original e anexos permanecem; repetir a ação não duplica intervalos. Uma execução
+idêntica já existente é vinculada, e o reenvio do PDF antigo pelo formulário único também registra execução.
+Equipe e clima são exigidos, respeitando o clima já registrado para a equipe/data. Topografia anterior, ausência de
+sobreposição, tratamento de MND, autoria, conferência por outra pessoa e aprovação Caesb continuam obrigatórios.
+Segmentos ambíguos ou recusados ficam na fila da engenharia com o motivo; receber a nota não significa fabricar
+intervalos sobre uma pendência. A tela distingue essa fila da verificação do supervisor.
+
+A API nova `/api/ns/execucao` reaproveita o motor existente; `/api/ns/dia` permanece como alias. A antiga API de
+`tipo=SERVICO` passa a exigir equipe e registrar execução. Reutilização: `/api/ns/registrar-execucao`.
+Engenharia/Administração enviam; Supervisor/RH consultam; perfis de campo não acessam as notas (D-134).
+Guia: `docs/NOTAS_DE_SERVICO.md`; testes: `tests/test_ns_unificada.py`.
+
+## 31. Continuidade dos trechos nos dois mapas (05/11/2026)
+
+O responsável mostrou a Programação da Zona 03 com linhas de 160 que não se encontravam, mandou o recorte do CAD com o
+160 contínuo e pediu a revisão do mapa inteiro, no Mapa iluminado e na Programação.
+
+| ID | Decisão | Opções | Impacto | Recomendação | Provisório / bloqueado |
+|---|---|---|---|---|---|
+| D-214 | Trechos que aparecem soltos no mapa | deixar como no HTML / ligar no desenho o que a 06.1 e o arquivo de decisões já ligam | Com uma zona em foco, o tubo que a 06.1 passa para a zona vizinha ou para a Subadutora sumia, e a linha parava no meio da rua. Algumas pontas do mesmo nó ou de um tubo só (JUNTAR) ficavam afastadas. | Ligar no desenho, sem alterar o HTML nem a topologia. | **Correção (05/11/2026):** com uma zona em foco, as outras frentes aparecem cinza, finas e sem toque. Toda parte que termina na ponta do trecho vai para o nó. As pontas JUNTAR se encontram no ponto médio, até 6 m. As emendas entre pranchas se ligam, até 5 m. O desenho curto do NÓ11.1 (Zona 11) é completado em linha reta, porque a parte desenhada mais o que falta dá a extensão da 06.1; continua pendência de desenho. Ficam como estão os cruzamentos e as passagens (de propósito) e as junções J-099 e J-100 (em DÚVIDA). |
+
+Guia: `docs/MAPA_CONTINUIDADE_05-11-2026.md`; `mapa_geral.py` (`completavel`, `_pontas_perto`, `emendar`,
+`_calcular`) e `topologia.pontas_juntar`; telas: `htmlFora`, `grupoForaCopia` e `legendaFora` no `iluminado.js`.
+Testes: `tests/test_topologia.py` (continuidade) e `tests/test_telas.py`
+(`test_zona_em_foco_mostra_as_outras_frentes_em_cinza`).
+
+
+## 32. Chuva como interferência (05/11/2026)
+
+| ID | Decisão | Opções | Impacto | Recomendação | Provisório / bloqueado |
+|---|---|---|---|---|---|
+| D-215 | Clima e interferências | marcar Sol diariamente / assumir sem chuva e registrar exceções | Clima obrigatório criava passos sem informação nova. | Interferências e chuva na mesma página. | **Decidido pelo responsável:** sem chuva é o padrão; se chover, entra como interferência com equipe/data/turno/efeito. Sem preenchimento de clima no envio de NS ou apontamento. O padrão é identificado no diário e não cria observação fictícia no banco. Resolver não apaga a chuva ocorrida. Histórico e APIs antigas preservados. Atualiza D-131 para o novo fluxo. |
+
+## 33. Medidas na origem da apropriação (05/11/2026)
+
+| ID | Decisão | Opções | Impacto | Recomendação | Provisório / bloqueado |
+|---|---|---|---|---|---|
+| D-216 | Memória de cálculo e campos opcionais | somente total e texto obrigatório / parcelas dimensionais e extras opcionais | A MC precisa demonstrar como chegou à quantidade, inclusive perímetro × altura do tapume. | Calcular na origem e transportar a conta ao BM. | **Decidido pelo responsável:** m tem uma medida; m², comprimento/perímetro e largura/altura; m³ acrescenta profundidade. Soma de lados, múltiplas parcelas e repetições; servidor confere o total. Justificativa, descrição complementar, executor, local e anexos não são obrigatórios para apropriar. Aprovação de item, limites contratuais, estorno motivado e medição fechada mantidos. A migração não deduz medidas de totais antigos. |
+
+## 34. Relatório mensal editável (05/11/2026)
+
+| ID | Decisão | Opções | Impacto | Recomendação | Provisório / bloqueado |
+|---|---|---|---|---|---|
+| D-217 | Formato do RM | PDF / DOCX editável | O responsável quer editar o relatório no Word. | Baixar DOCX pela tela Relatórios. | **Decidido pelo responsável:** RM em Word, com texto/tabelas nativos e figuras inseridas. Mesmos dados e capítulos; teste e pendências continuam identificados. PDF permanece como formato explícito da API. Sem programa de escritório ou dependência nova no servidor. |
+
+Esquema **v26**: coluna `apropriacoes.calculo_json`, executor não informado, clima sem chuva e tabela
+`ocorrencia_chuvas`. A migração preserva dados, evidências e referências; não cria chuvas, dimensões ou aprovações.
+Guia: `docs/CAMPO_MEMORIA_RM_WORD.md`. A D-214/§31 é reservada ao PR #34 da continuidade dos mapas.
+
+## 35. Revisão da memória dimensional e do RM em Word (06/11/2026)
+
+| ID | Decisão | Opções | Impacto | Recomendação | Provisório / bloqueado |
+|---|---|---|---|---|---|
+| D-218 | Medidas, MC, atalho da chuva e RM Word | conta como texto / medidas nas colunas e documento nativo completo | A MC precisa permitir conferir o cálculo; o Word precisa abrir em outros leitores e seguir as referências. | Aplicar as decisões do responsável de 06/11/2026. | **Decidido:** lados individuais com nome opcional ou soma, sem misturar os dois na mesma parte; várias partes e repetições, cálculo no servidor. Na MC, uma linha por parte com medidas numéricas e fórmulas; parcela fora da medição explicitada em linha negativa. Item, data e medidas/quantidade continuam sendo os únicos obrigatórios da apropriação. Atalho Choveu registra equipe ou lote das equipes com check-in no dia, incluindo encerrados e sem repetir equipe. RM Word: conteúdo do Lago Sul, visual REV01 e capa anterior com datas brasileiras; cabeçalho rotulado, estilos nativos, sumário por campos, tabelas, croquis e checklists por serviço registrado. Modifica D-216 e D-217. |
+
+`calculo_json` **v2** preserva lados ou soma e dimensões por parte. A versão 1 continua lida, sem deduzir lados de
+um total antigo. Não há alteração do esquema v26 nem migração de medidas. Na MC, comprimento × altura para m²;
+comprimento × largura × espessura para m³; comprimento × vezes para m. Folhas de trechos com estacas, fotos,
+administração local e cadeia MC → vertical → juntada preservadas. Justificativa da folha prevalece; sem ela, usa a
+informada na apropriação ou um resumo automático das medidas.
+
+O Word usa namespaces de pacote padrão e a sequência de propriedades OOXML. Datas em dd/mm/aaaa, Arial Narrow,
+títulos vinho, tabelas azul-marinho e moldura dupla. Capítulos seguem 1–19; semanas absorvem os dias anteriores à
+primeira segunda-feira. Roteiros de `config/rm_checklists.json` só acompanham serviços registrados. Os textos novos
+de eletrofusão, reaterro, cadastro e ligações ficam marcados para revisão. Ligações sem data não são atribuídas a
+uma semana. Nenhum roteiro constitui verificação, aprovação ou execução adicional. D-56 continua bloqueada.
+
+As tabelas de locação e execução medidas usam lançamentos PROPOSTO do BM; as semanas descrevem a produção física.
+Estoque virtual = romaneio − emprestado − retirada líquida; retirada líquida = custódia − sobra devolvida. O efetivo
+direto/terceirizado usa a empresa da equipe no check-in; empresa/categoria desconhecida, falta, abono e atestado
+continuam PENDENTES. O PDF anterior (`formato=pdf`) permanece no fluxo original. Referências pessoais não são
+versionadas. Guia: `CAMPO_MEMORIA_RM_WORD.md`; testes: `test_revisao_pr35.py`.
+
+## 36. Assistente: a IA conversacional (14/11/2026)
+
+| ID | Decisão | Opções | Impacto | Recomendação | Provisório / bloqueado |
+|---|---|---|---|---|---|
+| D-219 | Quem interpreta e quem grava | a IA grava direto / a IA só interpreta e o código valida, calcula e grava | Uma IA que grava sozinha pode lançar errado e sem autoria clara. | O modelo lê a frase e preenche um rascunho; o código confere com as regras das rotinas e faz a conta; a pessoa confere o formulário e toca; a gravação é pela rota de sempre. | **Decidido pelo responsável:** tela “O que você quer fazer?”; escopo: dúvida de uso, pedido de material, chuva ou interferência e apropriação direta. O assistente não tem rota de gravação. |
+| D-220 | Custo da IA | serviço pago / modelo próprio / plano gratuito | Custo zero é obrigatório; o site está na conta gratuita do PythonAnywhere, sem placa de vídeo. | Groq, plano gratuito, modelo `openai/gpt-oss-20b`, chave `GROQ_API_KEY` só no servidor, modelo configurável. | **Decidido pelo responsável.** Sem troca automática para serviço pago: cota esgotada vira aviso na tela, com o texto e o rascunho guardados e o formulário manual disponível. Teto medido: 200 mil tokens por dia (cerca de 140 mensagens), 8 mil por minuto. |
+| D-221 | Quem conversa e quem lança | só quem lança conversa / todo login conversa | Dúvida de uso serve a todos; lançamento não. | Todo login conversa. O código confere a permissão em cada função: o modelo nunca decide quem pode. | **Decidido pelo responsável.** Apropriação: `apropriacao`; pedido: `compras_solicitar`; chuva e interferência: `campo`; o encarregado só a equipe e a frente dele. A rota que grava confere de novo. |
+| D-222 | Onde fica a conversa | tabela nova no banco / memória do servidor / navegador | Tabela nova é migração de esquema para um piloto; memória se perde ao recarregar o site. | A conversa e o rascunho ficam no navegador, por login; o servidor não guarda estado e confere o rascunho a cada pedido. | **Aplicado, provisório:** sem mudança de esquema (v26). Cada mensagem fica na auditoria (texto, funções chamadas, tokens). Se o piloto vingar, decidir se a conversa passa a ser guardada no banco. |
+| D-223 | Como poupar a cota gratuita | toda interação passa pelo modelo / o determinado é aplicado pelo sistema | A cota gratuita é pequena para a obra inteira. | Toque em botão, edição de campo, atalhos e a resposta depois de anotar no rascunho são do código; itens possíveis viram botões agrupados (Instalação × Locação) sem nova chamada. | **Aplicado:** uma chamada por mensagem na maioria dos casos (no máximo 3); freio de 8 mensagens por minuto por login. |
+| D-224 | Voz e privacidade | transcrição paga / a do navegador | Custo zero; a mensagem sai do sistema para ser interpretada. | Microfone pela transcrição do próprio navegador, onde existir. Aviso fixo na tela para não escrever dados pessoais; ao modelo vai o perfil, nunca o nome ou o login. | **Aplicado.** O piloto anterior de microfone não está no repositório: nada a reaproveitar. |
+
+Pendências desta entrega: (1) confirmar no console do PythonAnywhere se a conta gratuita alcança `api.groq.com`
+(`python3 assistente.py testar`); se não, pedir a inclusão na lista deles, que é gratuita; (2) o modelo gratuito é
+pequeno: acerta os casos comuns, mas o rascunho precisa ser conferido antes do toque; (3) acompanhar o consumo pela
+auditoria (`/api/assistente/mensagem`) nas primeiras semanas. Guia: `docs/ASSISTENTE_IA.md`; testes:
+`tests/test_assistente.py` (modelo simulado) e `ferramentas/assistente/validar_api_real.py` (API real).
+
+## 37. Liberação com planilha de locação (15/11/2026)
+
+**D-225 — Decidida pelo responsável.** A planilha de locação e os croquis formam a NS de topografia. O envio pela
+Engenharia ou Administração libera as faixas já identificadas na 06.1. A equipe de engenharia vincula à parte as
+faixas sem correspondência segura. A referência na liberação é o nome original da planilha. O sistema usa uma chave
+interna baseada nos dados lidos para impedir reenvios duplicados. As notas em PDF continuam registradas pelo fluxo
+anterior. O esquema v27 permite a nota com planilha como documento principal e guarda os vínculos com os croquis.
+
+## 38. Assistente: histórico quase zero e conhecimento por seção (15/11/2026)
+
+| ID | Decisão | Opções | Impacto | Recomendação | Provisório / bloqueado |
+|---|---|---|---|---|---|
+| D-226 | O que vai ao modelo em cada mensagem | a conversa inteira / nada / a mensagem com o rascunho e só a última pergunta pendente | Reenviar a conversa gasta a cota gratuita; sem nada, uma resposta curta (“tapume”) perde o sentido. | Mensagem atual, rascunho, opções da tela e só a última pergunta da IA sem resposta. O conhecimento vem de `docs/CONHECIMENTO_IA.md`, por seção. Funções só as do perfil e da etapa do rascunho; sem chamada extra de classificação. | **Decidido pelo responsável.** A conversa some ao recarregar; o rascunho e o texto digitado ficam. Fonte do conhecimento nesta etapa: o repositório (o Drive fica para lacunas). Valores, prazos, saldos e a situação de um trecho vêm do sistema na hora. Medido com a API real: −22 % de tokens, as mesmas chamadas, 6 de 6 conversas certas (antes 5 de 6). |
+
+Correção feita junto: o guia do PR #39 dizia que o OK interno exige o cadastro de campo; o servidor não exige
+(`servicos.ok_fiscalizacao`: execução 100 %, verificação, fotos e nenhum avanço antigo sem posição). O conhecimento
+segue o servidor, e um teste confere essa regra. Guia: `docs/ASSISTENTE_IA.md`; conhecimento: `docs/CONHECIMENTO_IA.md`.
+
+## 39. Aceite prévio da Fiscalização (16/11/2026)
+
+**D-229.** Engenharia/Administração enviam as linhas elegíveis do BM após OK interno. O perfil Fiscalização
+abre Mapa Iluminado e Fiscalização. Cada linha pode ser aceita, reduzida ou recusada pelo fiscal. Redução,
+recusa e reabertura exigem motivo e ficam no histórico. O fiscal pode reabrir uma resposta na medição aberta.
+O responsável definiu que, após um aceite parcial, a quantidade aceita permanece no boletim e só o saldo segue
+no reenvio. O fechamento congela a quantidade aceita, a administração local proporcional e a relação do que ficou
+fora do aceite. O documento oficial continua sendo o BM assinado e protocolado (D-56). Guia em `FISCALIZACAO.md`.
+
+## 40. Soldas aprovadas no BM (16/11/2026)
+
+**D-230 — Complementa a D-31.** Entram as soldas verificadas e aprovadas, pelo tipo e diâmetro do trecho, no
+grupo de rede 2.2 confirmado no BM. As combinações sem item compatível ficam com `SOLDA_SEM_ITEM`.
+A quantidade estimada por extensão serve ao controle de campo.
+
+## 41. Dados oficiais e regras da medição oficial (17–18/11/2026)
+
+Respostas do responsável pela obra às decisões em aberto, para trocar o banco de teste pelo oficial e preparar a
+medição oficial. **Situação** diz se a regra já está no sistema ou ainda falta implementar. A medição continua
+de TESTE (`medicao_oficial_liberada = NAO`, D-56) até as regras marcadas "a implementar" entrarem e o ofício à
+Caesb ser respondido.
+
+| ID | Decisão original | Decidido | Situação |
+|---|---|---|---|
+| D-231 | D-01 (controles da importação) | O CTRL-02 foi conferido e aprovado. A aprovação fica em `config/controles.json`, assinada pelo cargo ("Engenharia – responsável pela obra"), em 18/11/2026. O banco oficial começa só com o administrador. Usuários e equipes são recriados à mão. Nenhum lançamento do banco de teste vai para o oficial. | Aplicado |
+| D-232 | D-10 e D-11 (perfis) | A matriz de perfis de `config/perfis.json` fica como está. A verificação da execução é feita por outra pessoa que tenha a permissão de verificar. | Aplicado (é a regra atual) |
+| D-233 | D-55 (reajuste) | O pacote segue com reajuste R$ 0,00 ("não pedido") até a Ankara protocolar o pedido. | Aplicado (é a regra atual) |
+| D-234 | D-59 (conferência da medição) | A conferência interna de 5 itens é obrigatória antes de fechar. Pode ser feita pela mesma pessoa que deu o OK interno. | Aplicado (é a regra atual: o fechamento exige a conferência CONFORME) |
+| D-235 | D-16 (corrigir depois do OK interno) | A correção é permitida até a medição fechar. Ela desfaz a proposta do trecho, que volta a ser medida corrigida. | A implementar |
+| D-236 | D-30 (medir parte do trecho) | A fiscalização aceita medir parte do trecho no mês (por exemplo, 40 m de um trecho de 100 m). | A implementar |
+| D-237 | D-51 (escavação de 1ª categoria × solo mole) | A equipe marca no apontamento o volume em solo mole. Esse volume vai para o 5.4.13 (até 1,5 m) e para o 5.4.14 (1,5 a 3,0 m). O resto vai para o 5.4.11 e o 5.4.15. Acaba o rateio pela proporção do contrato. | A implementar |
+| D-238 | D-52 (MND) | Os 4 trechos MND (todos DE 63, 291,26 m) são medidos no 5.16.7, perfuração direcional PEAD 63 (393,52 m no BM). | Aplicado (`config/servicos_rede.json`, chave `mnd`) |
+| D-239 | D-53 e D-54 (material da Ankara) | Ferro fundido e aço seguem o 80/10/10 do SL0327 §7.3. Todo o resto, inclusive as conexões PEAD, segue o 80/20: 80 % quando o material chega e a nota é aceita, 20 % quando é aplicado. O tubo da Caesb não é cobrado (só custódia). | A implementar |
+| D-240 | Medir quando quiser | Uma aba da medição lista tudo o que já pode ser medido (serviço com OK interno, cadastro aprovado, marcos de material). A pessoa escolhe o que entra no mês ("Adicionar à medição"). Nada entra sozinho, e o que não for escolhido fica para outro mês. O reajuste segue a data em que o serviço foi feito, não a data da medição (contrato 6.1–6.2). | A implementar |
+| D-241 | D-58 (cadastro 2.2_5.2.1) | O cadastro do trecho é cobrado quando a Caesb aprova (memorando ESET, trecho verde no mapa). | Aplicado (etapa 6 da esteira) |
+| D-242 | D-152 (meses anteriores no BM) | Cada coluna de mês já fechado leva a conta completa daquele mês, não só o valor. | A implementar |
+| D-243 | D-153 (memória de cálculo) | Cada trecho começa na estaca 0. | Aplicado (era a provisória) |
+| D-244 | D-154 (Juntada impressa) | A Juntada sai com os 347 itens, como o modelo, inclusive os que não foram medidos no mês. | A implementar |
+| D-245 | D-155 (período no cabeçalho) | O período vem da conta da Caesb (data da OS e prazo, na aba REAJUSTE do modelo). | A implementar |
+| D-246 | D-156 (equipe da folha da ADM) | Os nomes vêm do cadastro de usuários. | Aplicado (era a provisória) |
+| D-247 | D-157 (BM diferente do importado) | O pacote é recusado. | Aplicado (era a provisória) |
+| D-248 | D-57 (teto por subgrupo) | A pergunta vai no ofício à Caesb. Até a resposta, o desconto do excedente continua só na medição de TESTE, como hipótese listada. | Ofício a redigir |
+| D-249 | D-50 (14 serviços sem item) | Ver a tabela abaixo. | Aplicado (`config/servicos_rede.json`; parâmetro `dmt_bota_fora_km`) |
+| D-250 | D-50 (recomposição) | Calçada em m² no 5.9.3. Asfalto em m² e espessura: os m² na imprimação (5.9.2) e na pintura de ligação (5.9.4), e m² × espessura no concreto asfáltico (5.9.5, m³). Cada item só até a quantidade do contrato; o excedente fica PENDENTE e vai no ofício pedindo aumento. Decidido em 01/12/2026. | Aplicado (`config/servicos_rede.json`, chave `recomposicao`) |
+
+**D-249: serviços da aba REDE da 06.1 sem item comprovado.** As quantidades sugeridas vêm das fórmulas da 06.1
+REV01 (aba REDE, proporcionais ao comprimento do trecho). Na medição vale o que a equipe confirma no apontamento.
+"Até o limite" quer dizer até a quantidade do item no BM. O excedente fica PENDENTE e vai no ofício pedindo
+aumento de quantidade.
+
+| Serviço (coluna da 06.1) | Item do BM | Regra |
+|---|---|---|
+| LASTRO (AQ) | 2.2_5.5.4 | Todo o volume. |
+| ATERRO AREIA (AR) | 2.2_5.4.1 e 2.2_5.4.2 | A parte até 1,5 m vai para o 5.4.1 e a de 1,5 a 3,0 m vai para o 5.4.2, na mesma divisão da escavação do trecho. |
+| REATERRO (AS) | 2.2_5.4.21 e 2.2_5.4.20 | A parte até 1,5 m vai para o 5.4.21 e a de 1,5 a 3,0 m vai para o 5.4.20, na mesma divisão da escavação do trecho. |
+| ESC. PONTALETE ≥1,25 <1,5 (BD) e ESC. DESCONTÍNUO ≥1,5 <3,0 (BE) | 2.2_5.5.3 | As duas colunas no mesmo item (é o único escoramento de Redes). |
+| CARGA (BB) | 2.2_5.4.7 e 2.2_5.14.1 | O mesmo volume entra nos dois itens: a carga no caminhão (5.4.7) e o espalhamento no bota-fora (5.14.1), que nenhuma coluna media. |
+| CARGA DE ROCHA (BC) | 2.2_5.4.7 | Junto com a terra, no mesmo caminhão e no mesmo destino. |
+| TRANSPORTE A GRANEL (BG) | 2.2_5.4.23 e 2.2_5.4.22 | Volume carregado (carga + carga de rocha) × distância fixa até o bota-fora, a URE do SLU na Estrutural: **44,85 km**, a mesma do orçamento (o 5.4.23 tem 2.499.615,82 m³×km = 83.320,53 m³ × 30 km, e o 5.4.22 tem 1.237.201,90 m³×km = 83.320,53 m³ × 14,85 km). Por m³: 30 km vão para o 5.4.23 e 14,85 km vão para o 5.4.22. A distância fica num parâmetro que a engenharia pode mudar se o bota-fora mudar. A 06.1 usou a distância até o canteiro (coluna AK = AA), que não vale para a medição. |
+| TAPUME DESC. MÓVEL (AO) | 2.2_5.3.2 | Tela laranja, até o limite (26.777,09 m²); o excedente vai no ofício. |
+| PLACA SINALIZAÇÃO (BH) | 2.2_5.14.6 | Até o limite (8 m²); o excedente vai no ofício. |
+| FURO SOND. (AN), SINALIZAÇÃO NOTURNA (BI), PASSADIÇO – CHAPA DE AÇO (BJ), PASSADIÇO – TÁBUAS (BK) | — | Sem item no contrato. Ficam PENDENTES e vão no ofício pedindo preço extracontratual. |

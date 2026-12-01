@@ -283,10 +283,9 @@ class Importador:
 
     # -------------------------------------------------------------- cargas
     def equipes(self):
-        nomes = {f"Zona{n:02d}": f"EQUIPE ZONA {n:02d}" for n in range(1, 12)}
-        nomes.update({"ADUTORA": "EQUIPE ADUTORA", "CH": "EQUIPE CH — CAIXAS HIDRÁULICAS"})
-        for eid in R.FRENTES:
-            self.c.execute("INSERT OR IGNORE INTO equipes(id, nome) VALUES (?,?)", (eid, nomes[eid]))
+        # D-212: as frentes pertencem ao projeto; equipes são criadas e montadas pelo usuário.
+        # Reimportar planilhas não cria nem restaura equipes excluídas.
+        pass
 
     def bm(self, p):
         fid = self.fonte("bm", p)
@@ -1165,6 +1164,46 @@ def preparar_v21(conn):
     """Esquema v20 → v21: medicao_folhas, as fotos e a justificativa de cada folha da memória de cálculo no modelo
     oficial do BM. Tabela nova e vazia: o pacote sugere as fotos até a engenharia escolher."""
     S.aplicar_esquema(conn)
+
+def preparar_v23(conn):
+    """Esquema v22 → v23: apropriacao_correcoes, a data de antes de cada apropriação corrigida (D-204). Tabela nova e
+    vazia."""
+    S.aplicar_esquema(conn)
+
+
+def preparar_v24(conn):
+    """Cadastro inicia vazio para novas operações. O legado permanece referenciável no histórico."""
+    S.aplicar_esquema(conn)
+    for coluna, tipo in (("empresa", "TEXT"), ("numero", "INTEGER"), ("ativa", "INTEGER NOT NULL DEFAULT 1"),
+                         ("criada_em", "TEXT"), ("criada_por", "TEXT"), ("excluida_em", "TEXT"), ("excluida_por", "TEXT")):
+        _add_coluna(conn, "equipes", coluna, tipo)
+    for tabela in ("trechos", "atividades", "solicitacao_detalhes"):
+        _recriar_tabela(conn, tabela, "REFERENCES frentes")
+    conn.execute("UPDATE equipes SET ativa=0,excluida_em=?,excluida_por='migração D-212: cadastro manual'", (S._agora(),))
+
+
+def preparar_v26(conn):
+    """Preserva o histórico; não inventa dimensões antigas nem registros de chuva."""
+    _recriar_tabela(conn, "apropriacoes", "NAO_INFORMADO")
+    _recriar_tabela(conn, "clima", "SEM_CHUVA")
+    _add_coluna(conn, "apropriacoes", "calculo_json", "TEXT")
+    S.aplicar_esquema(conn)
+
+
+def preparar_v27(conn):
+    """Aceita a planilha como documento principal da locação, preservando as notas anteriores e seus vínculos."""
+    _recriar_tabela(conn, "notas_servico", "arquivo_locacao TEXT")
+
+
+def preparar_v28(conn):
+    """Preserva o histórico e cria o campo de contato sem inventar um destinatário."""
+    _add_coluna(conn, "usuarios", "email", "TEXT")
+
+
+def preparar_v25(conn):
+    """Somente o vínculo entre a nota anterior e a execução; não presume equipe, clima ou execução."""
+    S.aplicar_esquema(conn)
+
 
 def preparar_v22(conn):
     """Só acrescenta tabelas. Guarda as notas antes de retirar o bloqueio do saldo, sem inventar aprovação."""
