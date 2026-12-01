@@ -141,8 +141,8 @@ def carregar_ordem_compra(conn, oc, por):
             C._material_compravel(conn, mid)
         linhas.append((mid, desc, q, vu, str(it.get("unidade") or "UN").upper()))
     total = oc.get("total")
-    motivo = (f"Ordem de compra {numero} de {oc['fornecedor'].get('nome')}"
-              + (f", total R$ {float(total):,.2f}".replace(",", "§").replace(".", ",").replace("§", ".") if total else "")
+    valor = f"{float(total):,.2f}".replace(",", "§").replace(".", ",").replace("§", ".") if total else None
+    motivo = (f"Ordem de compra {numero} de {oc['fornecedor'].get('nome')}" + (f", total R$ {valor}" if valor else "")
               + (f". {oc['observacao']}" if oc.get("observacao") else "."))
     with transacao(conn):
         fid = _fornecedor(conn, oc["fornecedor"], por)
@@ -182,7 +182,8 @@ def aplicar(conn, pac, por, hoje=None):
 
 def _linha(r):
     if r["passo"] == "NS de topografia":
-        txt = (f"NS de topografia {r['arquivo']}: {r['acao'].replace('_', ' ')}; {r['gravado_m']:.2f} m liberados agora"
+        acao = "já estava registrada" if r["acao"] == "ja_registrada" else "registrada"
+        txt = (f"NS de topografia {r['arquivo']}: {acao}; {r['gravado_m']:.2f} m liberados agora".replace(".", ",")
                + (f"; faixas ligadas pela carga: {r['ligadas']}" if r["ligadas"] else ""))
         return txt + (f"; faixas que ainda pedem a ligação na tela: {r['faixas_a_ligar']}" if r["faixas_a_ligar"] else "")
     if r["passo"] == "ordem de compra":
@@ -192,7 +193,8 @@ def _linha(r):
                 f"do catálogo" + (f", {r['a_identificar']} a identificar" if r["a_identificar"] else ""))
     if r["acao"] == "ja_registrada":
         return f"{r['numero']}ª medição da Caesb: já estava registrada"
-    return f"{r['numero']}ª medição da Caesb: {r['acao']}, {r['itens']} itens, R$ {r['valor']:,.2f}"
+    valor = f"{r['valor']:,.2f}".replace(",", "§").replace(".", ",").replace("§", ".")
+    return f"{r['numero']}ª medição da Caesb: {r['acao']}, {r['itens']} itens, R$ {valor} (sem BDI e sem o K)"
 
 
 def main(argv=None):
@@ -224,9 +226,11 @@ def main(argv=None):
         rel = aplicar(conn, pac, a.por)
     except RegraViolada as e:
         conn.execute("ROLLBACK")
+        conn.close()
         print(f"Recusado, nada foi gravado: {e}")
         return 1
     conn.execute("COMMIT" if a.aplicar else "ROLLBACK")
+    conn.close()
     print(("GRAVADO" if a.aplicar else "SIMULAÇÃO (nada foi gravado; rode de novo com --aplicar)") + f" em {db}:")
     for r in rel:
         print(" - " + _linha(r))

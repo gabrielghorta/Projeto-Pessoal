@@ -667,3 +667,15 @@ aumento de quantidade.
 | TAPUME DESC. MÓVEL (AO) | 2.2_5.3.2 | Tela laranja, até o limite (26.777,09 m²); o excedente vai no ofício. |
 | PLACA SINALIZAÇÃO (BH) | 2.2_5.14.6 | Até o limite (8 m²); o excedente vai no ofício. |
 | FURO SOND. (AN), SINALIZAÇÃO NOTURNA (BI), PASSADIÇO – CHAPA DE AÇO (BJ), PASSADIÇO – TÁBUAS (BK) | — | Sem item no contrato. Ficam PENDENTES e vão no ofício pedindo preço extracontratual. |
+
+## 42. Dados reais no banco oficial: a carga, as ordens de compra e as medições da Caesb (01/12/2026)
+
+O responsável pediu que o site já mostre a NS de topografia, os pedidos de material comprados e o trabalho da 1ª e da
+2ª medição. O banco oficial está no ar desde a troca da §41. O repositório é público, então os dados reais vão num
+pacote privado, fora do Git, aplicado pelo console (`carga_obra.py`, passo a passo em `docs/NUVEM.md` §3).
+
+| ID | Decisão | Decidido | Situação |
+|---|---|---|---|
+| D-251 | Como os dados reais entram no banco oficial e como fica a ordem de compra | Pelo pacote privado (`carga.json` e os arquivos que ele cita), com o site parado: simula primeiro, grava com `--aplicar` depois do backup verificado; cada passo usa a regra do site com o login informado como autor; rodar de novo não duplica. A NS de topografia entra pela planilha de locação (D-225); as faixas que o site não liga sozinho são ligadas pelas linhas da 06.1 do trecho físico, nunca pelo id calculado do trecho físico, e passam pelos mesmos limites da tela (5 %). A ordem de compra vira a requisição da obra toda com o pedido de compra emitido (fornecedor, data, prazo e preço). Com a ordem de compra e sem nota fiscal, a requisição fica **aguardando a entrega**; a nota ligada depois segue a regra da D-196. Linha da ordem sem material inequívoco do catálogo fica "a identificar". | Aplicado (`carga_obra.py`, `solicitacoes.listar`, `web/solicitacoes.js`) |
+| D-252 | A 1ª e a 2ª medição, feitas pela Caesb fora do sistema | A 1ª está aprovada; a 2ª foi executada e espera a aprovação (provisória). Entram item a item do BM da medição, com a quantidade e o valor do BM (sem BDI e sem o K), e aparecem na Medição como "Medições da Caesb". Ficam à parte da medição de TESTE (D-56) e não entram nela; `medicoes_caesb.medido_por_item` diz o que cada item já teve medido. A carga atualiza a provisória e nunca muda a aprovada. As tabelas são criadas pela própria carga, sem mudar a versão do esquema. | Aplicado (`medicoes_caesb.py`, `/api/medicoes-caesb`) |
+| D-253 | O executado dos diários de obra | O que diz o que foi executado são a nota de serviço e o diário de obra. A estaca do diário é convertida no trecho da 06.1 pela NS de topografia da rede: a estaca 0 fica no nó em que ela começa e cresce no sentido dela. O site só aceita assentamento em trecho liberado pela topografia. | **Bloqueado:** falta a NS de topografia da Subadutora Rede 1 DN 500 (os diários de 18 a 27/11 dão 0+00 a 8+00 a partir do nó 39) |

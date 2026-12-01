@@ -34,6 +34,12 @@ na seção "Assistente" de `references/webapp.md`.
 
 ## 1. Estado atual (18/11/2026)
 
+- **Carga dos dados reais (D-251 a D-253, 01/12/2026):** o banco oficial está no ar. Os dados reais (NS, ordens de
+  compra, medições) vão num pacote privado, fora do Git, aplicado por `morro-da-cruz/carga_obra.py` com o site parado
+  (`docs/NUVEM.md` §3). A ordem de compra deixa a requisição "aguardando a entrega"; a 1ª medição da Caesb (aprovada) e
+  a 2ª (provisória) aparecem na Medição (`medicoes_caesb.py`). O executado dos diários espera a NS de topografia da
+  Subadutora Rede 1 DN 500 (D-253).
+
 - **Dados oficiais e regras da medição (D-231 a D-250, 18/11/2026):** o responsável aprovou o CTRL-02 (assinado pelo
   cargo) e respondeu as decisões da medição. A §41 de `morro-da-cruz/docs/DECISOES_PENDENTES.md` diz o que já está no
   sistema e o que falta implementar. A troca do site para o banco oficial está em `morro-da-cruz/docs/NUVEM.md` §3. Os
