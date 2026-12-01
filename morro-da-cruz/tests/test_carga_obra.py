@@ -161,3 +161,63 @@ class TestPacote(BaseReal):
         cod, txt = self.rodar(p, "--por", "eng1")
         self.assertEqual(cod, 1)
         self.assertIn("Arquivo inválido", txt)
+
+
+class TestDiariosERede1(BaseReal):
+    """D-253 e D-254: a NS sem croqui pela carga, a folha sem o total e o executado dos diários."""
+
+    def pacote(self, croquis=True, execucoes=()):
+        man = {"ns_topografia": [{"planilha": "ns/locacao.xlsx", "croquis": ["ns/croqui.pdf"] if croquis else [],
+                                  "zona": "Zona03", "pb": "PB08", "vinculos": [VINCULO]}],
+               "execucoes": list(execucoes)}
+        caminho = os.path.join(self.tmp, "carga.zip")
+        with zipfile.ZipFile(caminho, "w") as z:
+            z.writestr("carga.json", json.dumps(man, ensure_ascii=False))
+            z.writestr("ns/locacao.xlsx", xlsx(folhas()))
+            z.writestr("ns/croqui.pdf", NSS.pdf_de_texto(["PLANTA DE LOCAÇÃO"]))
+        return caminho
+
+    def rodar(self, *args):
+        saida = io.StringIO()
+        with contextlib.redirect_stdout(saida):
+            cod = CG.main([*args, "--db", self.db])
+        return cod, saida.getvalue()
+
+    def test_folha_sem_total_e_rede_com_zero_a_esquerda(self):
+        import ns_leitura as L
+        abas = folhas()
+        abas[0][1][(1, 24)], abas[1][1][(1, 24)] = "No. Folha:01", "No. Folha: 02"
+        abas[1][1][(3, 6)] = "TRECHO: SUB ADUTORA REDE 04 PEAD 160mm"
+        ns = L.ler_locacao(xlsx(abas), "10239/2026", "2026-11-15")
+        self.assertEqual((ns["total_geral"], ns["cabecalho"]["total_folhas"]), (573.97, 2))
+        self.assertTrue(any("não traz o total de folhas" in a for a in ns["avisos"]))
+        abas[1][1][(1, 24)] = "No. Folha: 02/03"                           # uma folha diz 3: faltam folhas
+        with self.assertRaisesRegex(L.LeituraRecusada, "faltando"):
+            L.ler_locacao(xlsx(abas), "10239/2026", "2026-11-15")
+
+    def test_ns_sem_croqui_entra_com_aviso(self):
+        cod, txt = self.rodar(self.pacote(croquis=False), "--por", "eng1", "--aplicar")
+        self.assertEqual(cod, 0, txt)
+        self.assertIn("sem croqui (pendente)", txt)
+        self.assertEqual(self.liberacoes(TR006), [(0.0, 293.47, "locacao.xlsx", True)])
+        leitura = json.loads(self.c.execute("SELECT leitura FROM notas_servico").fetchone()[0])
+        self.assertIn("croqui da topografia está pendente", " ".join(leitura.get("avisos_croqui") or []))
+
+    def test_executado_dos_diarios_escava_e_assenta_sem_duplicar(self):
+        ex = {"ponto": TR020, "equipe": "Zona03", "dias": [
+            {"data": "2026-11-18", "ini_m": 0, "fim_m": 22, "referencia": "Diário de 18/11: est. 0+00 à 1+02"},
+            {"data": "2026-11-19", "ini_m": 22, "fim_m": 31, "referencia": "Diário de 19/11: est. 1+02 à 1+11"}]}
+        cod, txt = self.rodar(self.pacote(execucoes=[dict(ex, equipe="X9")]), "--por", "eng1", "--aplicar")
+        self.assertEqual(cod, 0, txt)
+        self.assertIn("31,00 m escavados e 0,00 m assentados", txt)                   # sem a equipe: só a escavação
+        self.assertIn("ASSENTAMENTO NÃO LANÇADO", txt)
+        cod, txt = self.rodar(self.pacote(execucoes=[ex]), "--por", "eng1", "--aplicar")
+        self.assertIn("0,00 m escavados e 31,00 m assentados", txt)
+        iv = self.c.execute("""SELECT ini_m, fim_m, data, origem FROM intervalos_execucao i JOIN trechos t ON t.id=i.trecho_id
+                               WHERE t.ponto=? AND etapa='ASSENTADO' ORDER BY ini_m""", (TR020,)).fetchall()
+        self.assertEqual([tuple(r) for r in iv], [(0.0, 22.0, "2026-11-18", "INFORMADO"), (22.0, 31.0, "2026-11-19", "INFORMADO")])
+        ap = self.c.execute("SELECT motivo_sem_ns FROM apontamentos ORDER BY id").fetchall()
+        self.assertEqual([r[0] for r in ap], ["Diário de obra da Caesb de 18/11/2026", "Diário de obra da Caesb de 19/11/2026"])
+        cod, txt = self.rodar(self.pacote(execucoes=[ex]), "--por", "eng1", "--aplicar")
+        self.assertIn("0,00 m escavados e 0,00 m assentados", txt)
+        self.assertEqual(self.n("apontamentos"), 2)

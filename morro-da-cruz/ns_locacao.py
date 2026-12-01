@@ -118,10 +118,12 @@ def _gravar(conn, ns, sid, por):
     return gravado, pendente
 
 
-def enviar(conn, planilha_b64, nome, croquis, por, zona=None, pb=None, hoje=None):
+def enviar(conn, planilha_b64, nome, croquis, por, zona=None, pb=None, hoje=None, sem_croqui=False):
+    """`sem_croqui`: só pela carga do console (carga_obra.py, D-254), quando a topografia mandou só a planilha; a nota
+    entra com o aviso de croqui pendente."""
     nome = _nome(nome)
     dados = NS._bytes(planilha_b64, "a planilha de locação", L.LIMITE_PLANILHA)
-    anexos = _croquis(croquis)
+    anexos = [] if sem_croqui and not croquis else _croquis(croquis)
     try:
         ns = L.ler_locacao(dados, L.norm_contrato(S.contrato(conn)), hoje)
     except L.LeituraRecusada as e:
@@ -135,7 +137,8 @@ def enviar(conn, planilha_b64, nome, croquis, por, zona=None, pb=None, hoje=None
         if anterior:
             return {"id": anterior["id"], "referencia": anterior["arquivo_locacao"], "repetida": True}
         segs = _casar(conn, ns, ctx)
-        ns["avisos_croqui"] = _avisos_croquis(anexos, ns["cabecalho"]["contrato"])
+        ns["avisos_croqui"] = _avisos_croquis(anexos, ns["cabecalho"]["contrato"]) + (
+            [] if anexos else ["NS registrada sem croqui (só a planilha de locação): o croqui da topografia está pendente."])
         planilha_id = NS._guardar(conn, "NS_PLANILHA", dados, nome, por)
         ns_id = NS._inserir_ns(conn, "TOPOGRAFIA", ns, ctx, None, None, planilha_id, por)
         for i, (arq, bytes_) in enumerate(anexos, 1):

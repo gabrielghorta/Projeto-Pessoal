@@ -386,9 +386,10 @@ def _locacao_folha(aba, celulas, contrato):
     if inicio is None:
         raise LeituraRecusada(f'Aba {aba}: confira as colunas de estaca inteira e fração.')
     campos = _locacao_cabecalho(linhas[:tabela])
-    folha = re.fullmatch(r'(\d+)\s*/\s*(\d+)', str(campos.get('NO FOLHA') or campos.get('FOLHA') or ''))
+    # 'No. Folha: 1/6' ou, sem o total, 'No. Folha: 01' (o total vem das abas da planilha, em ler_locacao)
+    folha = re.fullmatch(r'0*(\d+)\s*(?:/\s*0*(\d+))?', str(campos.get('NO FOLHA') or campos.get('FOLHA') or '').strip())
     titulo = str(campos.get('TRECHO') or '')
-    rede = re.search(r'\b(?:SUB\s*ADUTORA\s+)?REDE\s*\d+\b', norm_txt(titulo))
+    rede = re.search(r'\b((?:SUB\s*ADUTORA\s+)?REDE)\s*0*(\d+)\b', norm_txt(titulo))     # 'REDE 01' = 'REDE 1'
     tubo = RX_MAT_DESC.search(titulo)
     local = campos.get('LOCAL') or ''
     data = campos.get('DATA')
@@ -425,7 +426,8 @@ def _locacao_folha(aba, celulas, contrato):
                        'aba': aba, 'linha': numero})
     if len(pontos) < 2 or pontos[0]['dist_acumulada'] == pontos[-1]['dist_acumulada']:
         raise LeituraRecusada(f'Aba {aba}: informe pelo menos duas estacas distintas.')
-    return {'aba': aba, 'folha': int(folha[1]), 'total': int(folha[2]), 'data': data, 'rede': rede[0],
+    return {'aba': aba, 'folha': int(folha[1]), 'total': int(folha[2]) if folha[2] else None, 'data': data,
+            'rede': f'{rede[1]} {int(rede[2])}',
             'de': de, 'material': tubo['mat'].upper(), 'local': str(local), 'contrato_informado': bool(informado),
             'pontos': pontos}
 
@@ -437,7 +439,13 @@ def ler_locacao(dados, contrato, hoje=None):
         raise LeituraRecusada('A planilha de locação precisa ter as colunas PV e ESTACAS.')
     folhas.sort(key=lambda f: f['folha'])
     primeira = folhas[0]
-    n = primeira['total']
+    totais = {f['total'] for f in folhas if f['total']}
+    sem_total = len(totais) < len(folhas) and not all(f['total'] for f in folhas)
+    if len(totais) > 1:
+        raise LeituraRecusada('Folhas da locação divergem no total de folhas.')
+    n = totais.pop() if totais else len(folhas)
+    for f in folhas:
+        f['total'] = f['total'] or n
     if n != len(folhas) or [f['folha'] for f in folhas] != list(range(1, n + 1)):
         raise LeituraRecusada(f'Folhas de locação faltando ou repetidas. O cabeçalho indica {n} folha(s).')
     chaves = ('total', 'data', 'rede', 'de', 'material')
@@ -457,6 +465,9 @@ def ler_locacao(dados, contrato, hoje=None):
     perfil = sorted({(p['dist_acumulada'], chave_elemento(p['elemento']) or '') for p in pontos})
     impressao = hashlib.sha256(json.dumps([contrato, titulo, primeira['data'], perfil]).encode()).hexdigest()
     avisos = [] if all(f['contrato_informado'] for f in folhas) else [f'Contrato em branco na planilha. Obra: {contrato}.']
+    if sem_total:
+        avisos.append(f'A planilha não traz o total de folhas ("No. Folha: 01"): valem as {n} abas da planilha. Confira se '
+                      'nenhuma folha ficou de fora.')
     return {'cabecalho': {'numero': f'locacao:{impressao}', 'contrato': contrato, 'data': primeira['data'],
                           'total_folhas': n, 'titulo': titulo, 'localizacao': primeira['local'], 'bloco': 'LOCAÇÃO'},
             'grupos': [{'titulo': titulo, 'linhas': pontos, 'extensao': ext, 'dn_mm': primeira['de'],

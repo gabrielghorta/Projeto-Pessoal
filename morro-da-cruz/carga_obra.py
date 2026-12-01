@@ -89,8 +89,9 @@ def _faixa(conn, f):
 def carregar_ns(conn, pac, item, por, hoje=None):
     nome = os.path.basename(item["planilha"])
     croquis = [{"croqui_b64": pac.b64(c), "nome": os.path.basename(c)} for c in item.get("croquis") or []]
-    r = NL.enviar(conn, pac.b64(item["planilha"]), nome, croquis, por, item.get("zona"), item.get("pb"), hoje)
-    out = {"passo": "NS de topografia", "arquivo": nome, "ns_id": r["id"],
+    r = NL.enviar(conn, pac.b64(item["planilha"]), nome, croquis, por, item.get("zona"), item.get("pb"), hoje,
+                  sem_croqui=not croquis)
+    out = {"passo": "NS de topografia", "arquivo": nome, "ns_id": r["id"], "sem_croqui": not croquis,
            "acao": "ja_registrada" if r.get("repetida") else "registrada", "gravado_m": r.get("gravado_m", 0.0),
            "ligadas": []}
     for v in item.get("vinculos") or []:
@@ -165,8 +166,41 @@ def carregar_ordem_compra(conn, oc, por):
             "itens": sum(1 for x in linhas if x[0]), "a_identificar": sum(1 for x in linhas if not x[0])}
 
 
+# ------------------------------------------------------------------ o executado dos diários de obra (D-253)
+def carregar_execucao(conn, ex, por, equipe=None):
+    """Cada dia do diário de obra, já em metros do trecho da 06.1 (a estaca da NS de topografia da rede convertida):
+    a escavação (etapa complementar) e o assentamento (apontamento da equipe, informado, sem NS do dia). O que já está
+    registrado no mesmo intervalo é pulado. Sem a equipe cadastrada com integrantes, só a escavação entra."""
+    import equipes as EQ
+    import regras as R
+    t = S.alvo(conn, "TRECHO", ex["ponto"], operacao=True)
+    eq, motivo_eq = equipe or ex.get("equipe"), None
+    try:
+        EQ.exigir(conn, eq)
+    except RegraViolada as e:
+        motivo_eq = f"equipe {eq}: {e}"
+    feito = {"ESCAVADO": 0.0, "ASSENTADO": 0.0}
+    for d in ex["dias"]:
+        a, b, data = float(d["ini_m"]), float(d["fim_m"]), d["data"]
+        ref = d["referencia"]
+        cob = R.unir_intervalos([(x["ini_m"], x["fim_m"]) for x in S.etapas_complementares(conn, t["id"], "ESCAVADO")])
+        if R.fora_da_cobertura((a, b), cob):
+            S.registrar_etapa_complementar(conn, t["id"], "ESCAVADO", a, b, data, por, ref)
+            feito["ESCAVADO"] += b - a
+        if motivo_eq:
+            continue
+        cob = R.unir_intervalos([(x["ini_m"], x["fim_m"]) for x in S.intervalos(conn, t["id"], "ASSENTADO")])
+        if R.fora_da_cobertura((a, b), cob):
+            S.apontar(conn, data, eq, "TRECHO", t["id"], intervalos_novos=[
+                {"etapa": "ASSENTADO", "ini_m": a, "fim_m": b, "referencia": ref}], informado_por=por,
+                motivo_sem_ns=f"Diário de obra da Caesb de {'/'.join(reversed(data.split('-')))}")
+            feito["ASSENTADO"] += b - a
+    return {"passo": "execução", "ponto": t["ponto"], "escavado_m": round(feito["ESCAVADO"], 3),
+            "assentado_m": round(feito["ASSENTADO"], 3), "sem_equipe": motivo_eq}
+
+
 # ------------------------------------------------------------------ a carga inteira
-def aplicar(conn, pac, por, hoje=None):
+def aplicar(conn, pac, por, hoje=None, equipe=None):
     """Aplica o pacote, passo a passo; cada passo é tudo ou nada. Devolve o relatório."""
     por = _exigir_autor(conn, por)
     d, rel = pac.dados, []
@@ -177,15 +211,23 @@ def aplicar(conn, pac, por, hoje=None):
     for m in d.get("medicoes_caesb") or []:
         r = MC.registrar(conn, m["numero"], m["periodo_ini"], m["periodo_fim"], m["situacao"], m["itens"], m["fonte"], por)
         rel.append(dict(r, passo="medição da Caesb"))
+    for ex in d.get("execucoes") or []:
+        rel.append(carregar_execucao(conn, ex, por, equipe))
     return rel
 
 
 def _linha(r):
     if r["passo"] == "NS de topografia":
         acao = "já estava registrada" if r["acao"] == "ja_registrada" else "registrada"
-        txt = (f"NS de topografia {r['arquivo']}: {acao}; {r['gravado_m']:.2f} m liberados agora".replace(".", ",")
+        txt = (f"NS de topografia {r['arquivo']}: {acao}; " + f"{r['gravado_m']:.2f}".replace(".", ",") + " m liberados agora"
                + (f"; faixas ligadas pela carga: {r['ligadas']}" if r["ligadas"] else ""))
-        return txt + (f"; faixas que ainda pedem a ligação na tela: {r['faixas_a_ligar']}" if r["faixas_a_ligar"] else "")
+        txt += f"; faixas que ainda pedem a ligação na tela: {r['faixas_a_ligar']}" if r["faixas_a_ligar"] else ""
+        return txt + ("; sem croqui (pendente)" if r.get("sem_croqui") else "")
+    if r["passo"] == "execução":
+        m = lambda v: f"{v:.2f}".replace(".", ",")
+        txt = f"Execução em {r['ponto']} pelos diários: {m(r['escavado_m'])} m escavados e {m(r['assentado_m'])} m assentados agora"
+        return txt + (f". ASSENTAMENTO NÃO LANÇADO, {r['sem_equipe']} Crie a equipe com os integrantes em Equipes e rode "
+                      "a carga de novo." if r["sem_equipe"] else "")
     if r["passo"] == "ordem de compra":
         if r["acao"] == "ja_registrada":
             return f"Ordem de compra {r['numero']}: já estava registrada (requisição {r['requisicao']})"
@@ -205,6 +247,7 @@ def main(argv=None):
     ap.add_argument("--por", required=True, help="seu login no site: fica como autor de cada registro")
     ap.add_argument("--db", default=None, help="banco (padrão: o oficial do site)")
     ap.add_argument("--aplicar", action="store_true", help="grava de verdade (sem ele, só simula)")
+    ap.add_argument("--equipe", default=None, help="equipe que executou (padrão: a do pacote)")
     a = ap.parse_args(argv)
     backup.utf8_console()
     db = a.db or nuvem.bancos()[0]
@@ -223,7 +266,7 @@ def main(argv=None):
         print(f"Backup verificado: {pasta}")
     conn.execute("BEGIN IMMEDIATE")
     try:
-        rel = aplicar(conn, pac, a.por)
+        rel = aplicar(conn, pac, a.por, equipe=a.equipe)
     except RegraViolada as e:
         conn.execute("ROLLBACK")
         conn.close()
