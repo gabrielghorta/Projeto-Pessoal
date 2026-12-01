@@ -244,6 +244,14 @@ def _fora(ls, k):
     return f"linha {k + 1} ({ls[k].get('elemento') or 'sem elemento'}) sem elemento da rede: fora dos segmentos"
 
 
+def _fora_faixa(ls, ks):
+    """'linhas 1 a 3 (0,00 a 40,00 m; NÓ 86) sem elemento da rede: fora dos segmentos', para a planilha da topografia."""
+    els = ", ".join(dict.fromkeys(ls[k]["elemento"] for k in ks if ls[k].get("elemento")))
+    a, b = ls[ks[0]].get("dist_acumulada"), ls[ks[-1]].get("dist_acumulada")
+    qual = f"linha {ks[0] + 1}" if len(ks) == 1 else f"linhas {ks[0] + 1} a {ks[-1] + 1}"
+    return f"{qual} ({_m(a)}{'' if len(ks) == 1 else f' a {_m(b)}'} m{'; ' + els if els else ''}) sem elemento da rede: fora dos segmentos"
+
+
 def _soltas(ls, rec, gi, ctx_g):
     """NS do dia: a última linha sem elemento depois do último elemento é onde a execução parou; a primeira linha sem
     elemento antes do primeiro é de onde ela continuou (dia anterior). Cada uma vira um segmento com uma ponta só."""
@@ -273,15 +281,22 @@ def _segmentos_grupo(g, gi, ind, ctx, soltas=False):
     cg = L.contexto_zona_pb(g.get("titulo"))
     ctx_g.update({k: v for k, v in cg.items() if v})
     rec = [k for k, l in enumerate(ls) if chave_rede(l.get("elemento"))]
+    topo = g.get("modelo") == "TOPOGRAFIA"         # na planilha da topografia, a estaca sem elemento é o normal: sem aviso
     segs = []
     for i, j in zip(rec, rec[1:]):
         ka, kb = chave_rede(ls[i]["elemento"]), chave_rede(ls[j]["elemento"])
         segs.append({"grupo": gi, "i": i, "j": j, "ka": ka, "kb": kb, "cands": _vaos(ind, ka, kb, ctx_g),
-                     "avisos": [_no_meio(ls, k) for k in range(i + 1, j)], "ctx": ctx_g})
+                     "avisos": [_no_meio(ls, k) for k in range(i + 1, j) if not (topo and not ls[k].get("elemento"))],
+                     "ctx": ctx_g})
     pontas = _soltas(ls, rec, gi, ctx_g) if soltas and rec else []
     if segs and not pontas:                        # linhas sem elemento antes do 1º ou depois do último: ficam de fora
-        for k in [k for k in range(len(ls)) if k < rec[0] or k > rec[-1]]:
-            (segs[0] if k < rec[0] else segs[-1])["avisos"].append(_fora(ls, k))
+        if topo:                                   # na topografia, um aviso por ponta (são muitas estacas)
+            for ks, s in (([k for k in range(rec[0])], segs[0]), ([k for k in range(rec[-1] + 1, len(ls))], segs[-1])):
+                if ks:
+                    s["avisos"].append(_fora_faixa(ls, ks))
+        else:
+            for k in [k for k in range(len(ls)) if k < rec[0] or k > rec[-1]]:
+                (segs[0] if k < rec[0] else segs[-1])["avisos"].append(_fora(ls, k))
     mudou = True
     while mudou:
         mudou = False
@@ -496,13 +511,18 @@ def _aplicar_segmento(conn, ns, seg, por):
 
 # ------------------------------------------------------------------ ler, registrar, aplicar, anular
 def _ler_arquivos(conn, pdf_b64, planilha_b64=None, hoje=None):
-    pdf = _bytes(pdf_b64, "o PDF da nota de serviço", L.LIMITE_PDF)
+    """(pdf, planilha, ns, principal). O PDF é opcional quando vem a planilha: a do modelo da topografia é lida sozinha
+    (ns_topografia), e a do modelo Caesb também vale sem o PDF. O principal (o PDF, ou a planilha quando não há PDF) é o
+    arquivo que identifica a NS: é ele que vai em pdf_id e no "mesmo arquivo já registrado"."""
+    pdf = _bytes(pdf_b64, "o PDF da nota de serviço", L.LIMITE_PDF) if pdf_b64 else None
     planilha = _bytes(planilha_b64, "a planilha da nota de serviço", L.LIMITE_PLANILHA) if planilha_b64 else None
+    if not pdf and not planilha:
+        raise RegraViolada("Envie o PDF ou a planilha (.xlsx ou .xls) da nota de serviço.")
     try:
-        ns = L.ler(pdf, S.contrato(conn), hoje or RL.hoje().isoformat(), planilha=planilha)
+        ns = L.ler_documentos(pdf, planilha, S.contrato(conn), hoje or RL.hoje().isoformat())
     except L.LeituraRecusada as e:
         raise RegraViolada(str(e)) from None
-    return pdf, planilha, ns
+    return pdf, planilha, ns, pdf or planilha
 
 
 def _cabeca(conn, ns_id):
@@ -546,7 +566,7 @@ def ler(conn, tipo, pdf_b64, planilha_b64=None, zona=None, pb=None, hoje=None, c
     do que seria gravado por linha da 06.1 e a conferência do croqui."""
     if tipo not in TIPOS or tipo == "EXECUCAO":
         raise RegraViolada("Tipo de nota de serviço inválido (TOPOGRAFIA, CADASTRO ou SERVICO).")
-    pdf, _, ns = _ler_arquivos(conn, pdf_b64, planilha_b64, hoje)
+    _, _, ns, principal = _ler_arquivos(conn, pdf_b64, planilha_b64, hoje)
     ctx = _contexto(ns, zona, pb)
     segs = casar(conn, ns, ctx)
     data = ns["cabecalho"].get("data")
@@ -560,7 +580,7 @@ def ler(conn, tipo, pdf_b64, planilha_b64=None, zona=None, pb=None, hoje=None, c
             s["avisos"] = list(s.get("avisos") or []) + [
                 f"{_m(post)} m já estão liberados por NS de data posterior a esta: a liberação fica com a data da outra. Para "
                 "valer a data desta, anule a NS posterior e envie as duas na ordem das datas."]
-    por_arquivo, mesma = _ja_registrada(conn, ns, tipo, hashlib.sha256(pdf).hexdigest())
+    por_arquivo, mesma = _ja_registrada(conn, ns, tipo, hashlib.sha256(principal).hexdigest())
     aviso_tipo = None
     bloco = L.norm_txt(ns["cabecalho"].get("bloco"))
     if bloco and tipo in ("TOPOGRAFIA", "CADASTRO") and tipo not in bloco:
@@ -698,10 +718,10 @@ def registrar(conn, tipo, pdf_b64, por, decisoes=None, croqui_b64=None, planilha
     if tipo not in TIPOS or tipo == "EXECUCAO":
         raise RegraViolada("Tipo de nota de serviço inválido (TOPOGRAFIA, CADASTRO ou SERVICO).")
     nomes = nomes or {}
-    pdf, planilha, ns = _ler_arquivos(conn, pdf_b64, planilha_b64, hoje)
+    pdf, planilha, ns, principal = _ler_arquivos(conn, pdf_b64, planilha_b64, hoje)
     if not ns["resultado"]["aceita"]:
         raise RegraViolada("NS recusada: " + "; ".join(ns["resultado"]["motivos"][:4]))
-    por_arquivo, mesma = _ja_registrada(conn, ns, tipo, hashlib.sha256(pdf).hexdigest())
+    por_arquivo, mesma = _ja_registrada(conn, ns, tipo, hashlib.sha256(principal).hexdigest())
     if por_arquivo:
         raise RegraViolada(f"Este arquivo já foi registrado: NS {por_arquivo['numero']} ({TIPOS.get(por_arquivo['tipo'])}), "
                            f"em {str(por_arquivo['registrada_em'])[:10]}.")
@@ -712,9 +732,9 @@ def registrar(conn, tipo, pdf_b64, por, decisoes=None, croqui_b64=None, planilha
         raise RegraViolada("A NS de serviço vai com o croqui (PDF, JPG ou PNG).")
     ns["avisos_croqui"] = _avisos_croqui(croqui_b64, ns)
     with transacao(conn):
-        pdf_id = _guardar(conn, "NS_PDF", pdf, nomes.get("pdf"), por)
-        croqui_id = _croqui(conn, croqui_b64, nomes.get("croqui"), por) if croqui_b64 else None
         planilha_id = _guardar(conn, "NS_PLANILHA", planilha, nomes.get("planilha"), por) if planilha else None
+        pdf_id = _guardar(conn, "NS_PDF", pdf, nomes.get("pdf"), por) if pdf else planilha_id   # sem PDF: a planilha
+        croqui_id = _croqui(conn, croqui_b64, nomes.get("croqui"), por) if croqui_b64 else None
         if mesma:
             novos = {"pdf_id": pdf_id, **({"croqui_id": croqui_id, "leitura": _leitura_com_croqui(mesma["leitura"], ns["avisos_croqui"])}
                                           if croqui_id else {}),
@@ -1235,11 +1255,11 @@ def enviar_dia(conn, equipe_id, pdf_b64, croqui_b64, por, planilha_b64=None, nom
     if not equipe_id or not _one(conn, "SELECT 1 FROM equipes WHERE id=?", equipe_id):
         raise RegraViolada("Escolha a equipe da nota do dia.")
     nomes = nomes or {}
-    pdf, planilha, ns = _ler_arquivos(conn, pdf_b64, planilha_b64, hoje)
+    pdf, planilha, ns, principal = _ler_arquivos(conn, pdf_b64, planilha_b64, hoje)
     if not ns["resultado"]["aceita"]:
         raise RegraViolada("NS recusada: " + "; ".join(ns["resultado"]["motivos"][:4]))
     cab = ns["cabecalho"]
-    por_arquivo, mesma = _ja_registrada(conn, ns, "EXECUCAO", hashlib.sha256(pdf).hexdigest(), equipe_id)
+    por_arquivo, mesma = _ja_registrada(conn, ns, "EXECUCAO", hashlib.sha256(principal).hexdigest(), equipe_id)
     if por_arquivo:
         raise RegraViolada(f"Esta NS já foi enviada: NS {por_arquivo['numero']} ({TIPOS.get(por_arquivo['tipo'])}"
                            f"{', equipe ' + por_arquivo['equipe_id'] if por_arquivo['equipe_id'] else ''}, {_data_br(por_arquivo['data'])}).")
@@ -1251,9 +1271,9 @@ def enviar_dia(conn, equipe_id, pdf_b64, croqui_b64, por, planilha_b64=None, nom
     ns["avisos_croqui"] = _avisos_croqui(croqui_b64, ns)
     with transacao(conn):
         _clima_do_dia(conn, cab["data"], equipe_id, clima)
-        pdf_id = _guardar(conn, "NS_PDF", pdf, nomes.get("pdf"), por)
-        croqui_id = _croqui(conn, croqui_b64, nomes.get("croqui"), por) if croqui_b64 else None
         planilha_id = _guardar(conn, "NS_PLANILHA", planilha, nomes.get("planilha"), por) if planilha else None
+        pdf_id = _guardar(conn, "NS_PDF", pdf, nomes.get("pdf"), por) if pdf else planilha_id   # sem PDF: a planilha
+        croqui_id = _croqui(conn, croqui_b64, nomes.get("croqui"), por) if croqui_b64 else None
         if mesma:
             _trocar_arquivo(conn, mesma, {"pdf_id": pdf_id, **({"croqui_id": croqui_id, "leitura": _leitura_com_croqui(
                 mesma["leitura"], ns["avisos_croqui"])} if croqui_id else {}), **({"planilha_id": planilha_id} if planilha_id else {})}, por)

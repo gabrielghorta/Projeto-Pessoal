@@ -64,6 +64,7 @@ function nsLimpar() {
 const LIMITE_LOTE = 20;
 const SIT_LOTE = { lendo: ['lendo…', 'cinza'], lida: ['lida, sem pendência', 'azul'], pronta: ['pronta para enviar', 'azul'],
   conferir: ['precisa conferir', 'amarelo'], recusada: ['recusada', 'vermelho'], registrada: ['registrada', 'verde'], repetida: ['repetida', 'cinza'] };
+const ehPlanilhaNs = a => !!a && /\.(xlsx|xls)$/i.test(a.name || '');   // a NS da topografia vem só na planilha
 const numeroNoNome = nome => { const m = /(?:N\s*\.?\s*S|NOTA)[\s._-]*0*(\d{1,4})(?!\d)/i.exec(nome || ''); return m ? +m[1] : null; };
 async function hashArquivo(arq) {          // sem https (rede local) não há crypto.subtle: nome, tamanho e data servem
   if (!(window.crypto && crypto.subtle)) return `${arq.name}|${arq.size}|${arq.lastModified}`;
@@ -76,9 +77,11 @@ function criarFilaNs(op) {
   const numeros = async arq => (await api('/api/ns/numero', { arquivo_b64: await lerOriginal(arq) }).catch(() => ({ numeros: [] }))).numeros;
   const b64 = async a => a ? { b64: await lerOriginal(a), nome: a.name } : {};
   const progresso = t => { const p = $('[data-lote-progresso]', op.caixa); if (p) p.textContent = t; };
+  // a nota principal é o PDF ou, na NS da topografia, a própria planilha (vai como planilha_b64, sem PDF)
+  const docsNs = async c => ehPlanilhaNs(c.pdf) ? { pdf: {}, pla: await b64(c.pdf) } : { pdf: await b64(c.pdf), pla: await b64(c.planilha) };
   F.adicionar = async (pdfs, croquis = [], planilhas = []) => {
     if (F.ocupado) return toast('Espere terminar o lote em andamento.', 'erro');
-    if (!pdfs.length) return toast('Escolha o PDF da nota de serviço.', 'erro');
+    if (!pdfs.length) return toast('Escolha a nota de serviço (o PDF ou a planilha da topografia).', 'erro');
     if (pdfs.length + croquis.length + planilhas.length > LIMITE_LOTE) return toast(`No máximo ${LIMITE_LOTE} arquivos por lote.`, 'erro');
     let extra; try { extra = op.extra(); } catch (e) { return toast(e.message, 'erro'); }
     F.ocupado = true; F.render();
@@ -110,7 +113,7 @@ function criarFilaNs(op) {
     c.motivo = null; c.leitura = null;
     if (c.tipo === 'EXECUCAO') { Object.assign(c, c.croqui ? { estado: 'pronta' } : { estado: 'conferir', motivo: 'falta o croqui: ligue o croqui a esta nota' }); return; }
     c.estado = 'lendo'; F.render();
-    const [pdf, cro, pla] = [await b64(c.pdf), await b64(c.croqui), await b64(c.planilha)];
+    const { pdf, pla } = await docsNs(c), cro = await b64(c.croqui);
     const r = await api('/api/ns/ler', { tipo: c.tipo, pdf_b64: pdf.b64, planilha_b64: pla.b64, croqui_b64: cro.b64, zona: c.extra.zona, pb: c.extra.pb })
       .catch(e => ({ erro: e.message }));
     if (r.erro) return Object.assign(c, { estado: 'recusada', motivo: r.erro });
@@ -129,7 +132,7 @@ function criarFilaNs(op) {
     Object.assign(c, falta.length ? { estado: 'conferir', motivo: falta.join('; ') } : { estado: 'lida' });
   };
   F.registrar = async c => {
-    const [pdf, cro, pla] = [await b64(c.pdf), await b64(c.croqui), await b64(c.planilha)];
+    const { pdf, pla } = await docsNs(c), cro = await b64(c.croqui);
     const corpo = { pdf_b64: pdf.b64, pdf_nome: pdf.nome, croqui_b64: cro.b64, croqui_nome: cro.nome, planilha_b64: pla.b64, planilha_nome: pla.nome, ...c.extra };
     try {
       const r = c.tipo === 'EXECUCAO' ? await api('/api/ns/dia', corpo) : await api('/api/ns', { tipo: c.tipo, decisoes: c.decisoes || [], ...corpo });
@@ -170,7 +173,7 @@ function criarFilaNs(op) {
           <select data-ligar><option value="">ligar à nota…</option>${opcoes.map(c => `<option value="${c.id}">${esc(nomeCartao(c))} · ${esc(c.pdf.name)}</option>`).join('')}</select></div>`).join('')}</div>` : ''}
       ${F.cartoes.map(c => `<div class="registro cartao-ns" data-cartao="${c.id}"><div><b>${esc(nomeCartao(c))}</b>
           <span class="chip ${SIT_LOTE[c.estado][1]}">${SIT_LOTE[c.estado][0]}</span></div>
-        <small>${esc(c.pdf.name)} · croqui: ${c.croqui ? esc(c.croqui.name) : 'nenhum'} · planilha: ${c.planilha ? esc(c.planilha.name) : 'nenhuma'}</small>
+        <small>${esc(c.pdf.name)} · croqui: ${c.croqui ? esc(c.croqui.name) : 'nenhum'}${ehPlanilhaNs(c.pdf) ? ' · a nota é a planilha' : ` · planilha: ${c.planilha ? esc(c.planilha.name) : 'nenhuma'}`}</small>
         ${c.motivo ? `<div class="${c.estado === 'recusada' ? 'aviso problema' : 'aviso info'}">${esc(c.motivo)}</div>` : ''}${resumo(c)}
         <div class="acoes">${c.estado === 'conferir' && c.leitura && op.conferir ? '<button type="button" class="btn azul" data-conferir-cartao>Conferir</button>' : ''}
           ${['lida', 'pronta'].includes(c.estado) ? '<button type="button" class="btn" data-registrar-cartao>Registrar esta</button>' : ''}
@@ -206,7 +209,9 @@ function criarFilaNs(op) {
 async function nsConferirCartao(c, lote, lugar) {
   nsLimpar();
   const arq = async a => a ? { b64: await lerOriginal(a), nome: a.name, url: URL.createObjectURL(a) } : null;
-  NSV.envio = { tipo: c.tipo, arquivos: { pdf: await arq(c.pdf), croqui: await arq(c.croqui), planilha: await arq(c.planilha) }, zona: c.extra.zona, pb: c.extra.pb };
+  const soPlanilha = ehPlanilhaNs(c.pdf);
+  NSV.envio = { tipo: c.tipo, arquivos: { pdf: soPlanilha ? null : await arq(c.pdf), croqui: await arq(c.croqui),
+    planilha: await arq(soPlanilha ? c.pdf : c.planilha) }, zona: c.extra.zona, pb: c.extra.pb };
   NSV.leitura = c.leitura; NSV.cartao = c; NSV.lote = lote;
   const conf = $('#nsConferencia'); lugar.appendChild(conf); conf.hidden = false;
   renderNsLeitura(); if (c.leitura.contrato_ok) renderNsSegmentos();
@@ -222,10 +227,10 @@ function montarEnvioNs(caixa, tipo) {
       <form class="painel" data-perm="notas_servico">
         <h3 style="margin:0">Enviar notas de ${esc(NS_TIPOS[tipo].toLowerCase())}</h3>
         <p class="vazio" style="margin:0">${esc(NS_DESC[tipo])}</p>
-        <label>Notas de serviço (PDF; várias de uma vez, até 20 arquivos por lote)<input type="file" name="pdf" accept="application/pdf,.pdf" multiple required></label>
+        <label>Notas de serviço (PDF, ou a planilha .xls/.xlsx da topografia; várias de uma vez, até 20 arquivos por lote)<input type="file" name="pdf" accept="application/pdf,.pdf,.xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" multiple required></label>
         <label>Croquis (PDF, JPG ou PNG; ${servico ? 'obrigatório no serviço de obra' : 'opcional'})<input type="file" name="croqui" accept="application/pdf,image/jpeg,image/png,.pdf,.jpg,.jpeg,.png" multiple></label>
-        <label>Planilhas das notas (.xlsx ou .xls, opcional: leitura exata)<input type="file" name="planilha" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" multiple></label>
-        <p class="vazio" style="margin:0">O croqui e a planilha casam com cada nota pelo número escrito neles e, na falta dele, pelo nome do arquivo. O que não casar aparece na fila para você ligar à nota certa.</p>
+        <label>Planilhas das notas em PDF (.xlsx ou .xls, opcional: confere a leitura do PDF)<input type="file" name="planilha" accept=".xlsx,.xls,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel" multiple></label>
+        <p class="vazio" style="margin:0">A NS da topografia vem como a topografia entrega: a planilha sozinha, sem o PDF. O croqui e a planilha casam com cada nota pelo número escrito neles e, na falta dele, pelo nome do arquivo (com uma nota só no lote, o croqui é dela). O que não casar aparece na fila para você ligar à nota certa.</p>
         <details><summary>A nota não diz a zona ou a PB</summary>
           <div class="linha"><label>Zona<select name="zona"><option value="">a da nota</option></select></label><label>PB<input name="pb" placeholder="ex.: PB08" autocomplete="off"></label></div>
         </details>
@@ -276,9 +281,10 @@ function renderNsLeitura() {
     <p style="margin:8px 0">${esc(l.titulo || '')}<br><small>${esc(l.localizacao || '')}${onde ? ` · <b>${esc(onde)}</b>${ctx.origem === 'FORMULARIO' ? ' (escolhida no formulário)' : ''}` : ''}
       · contrato ${esc(l.contrato || '—')} · total ${mNs(l.total_geral)} em ${l.grupos.length} grupo(s)</small></p>
     ${avisos.map(([c, t]) => `<div class="aviso ${c}">${t}</div>`).join('')}
-    <div class="acoes"><a class="btn" href="${a.pdf.url}" target="_blank" rel="noopener">Abrir o PDF</a>
+    <div class="acoes">${a.pdf ? `<a class="btn" href="${a.pdf.url}" target="_blank" rel="noopener">Abrir o PDF</a>`
+        : `<a class="btn" href="${a.planilha.url}" download="${esc(a.planilha.nome)}">Baixar a planilha</a>`}
       ${a.croqui ? `<a class="btn" href="${a.croqui.url}" target="_blank" rel="noopener">Abrir o croqui</a>` : ''}
-      ${a.planilha ? '<span class="chip azul">planilha conferida com o PDF</span>' : ''}</div>
+      ${a.planilha ? `<span class="chip azul">${a.pdf ? 'planilha conferida com o PDF' : 'lida da planilha'}</span>` : ''}</div>
     ${ass.length ? `<p style="margin:8px 0 0"><small>Assinaturas: ${ass.map(s => `${esc(String(s.empresa || s.rotulo || s.papel).replace(/:\s*$/, ''))}${s.nome ? ': ' + esc(s.nome) : ': sem nome'}`).join(' · ')}</small></p>` : ''}
     <details${erros.length && r.contrato_ok ? ' open' : ''}><summary>Contas da nota: ${contas.length - falhas.length} conferem${falhas.length ? `, ${falhas.length} com problema` : ''}</summary>
       <ul class="pend">${contas.map(v => `<li><span class="chip ${v.ok ? 'verde' : v.nivel === 'ERRO' ? 'vermelho' : 'amarelo'}">${v.ok ? 'confere' : v.nivel === 'ERRO' ? 'erro' : 'aviso'}</span> ${esc(v.msg)}</li>`).join('')}</ul>
@@ -379,7 +385,7 @@ $('#nsSegmentos').addEventListener('click', ev => {
 });
 $('#nsRegistrar').addEventListener('click', async () => {
   const e = NSV.envio, a = e.arquivos;
-  const r = await acao(() => api('/api/ns', { tipo: e.tipo, pdf_b64: a.pdf.b64, pdf_nome: a.pdf.nome, croqui_b64: a.croqui && a.croqui.b64,
+  const r = await acao(() => api('/api/ns', { tipo: e.tipo, pdf_b64: a.pdf && a.pdf.b64, pdf_nome: a.pdf && a.pdf.nome, croqui_b64: a.croqui && a.croqui.b64,
     croqui_nome: a.croqui && a.croqui.nome, planilha_b64: a.planilha && a.planilha.b64, planilha_nome: a.planilha && a.planilha.nome,
     zona: e.zona, pb: e.pb, decisoes: Object.values(NSV.decisoes) })).catch(() => null);
   if (!r) return;

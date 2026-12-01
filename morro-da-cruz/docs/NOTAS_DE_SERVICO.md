@@ -9,12 +9,12 @@ por linha da 06.1, convertendo pelo trecho físico (`topologia.py`, `docs/TOPOLO
 
 | Tipo | Onde envia (Execução ›) | Quem envia | Arquivos | O que gera |
 |---|---|---|---|---|
-| Topografia | Topografia › Enviar NS de topografia | Engenharia e Administração | PDF | liberação topográfica |
+| Topografia | Topografia › Enviar NS de topografia | Engenharia e Administração | PDF, ou a planilha da topografia sozinha (D-203) | liberação topográfica |
 | Cadastro de campo | Cadastro de campo › Enviar NS de cadastro | Engenharia e Administração | PDF | cadastro de campo, só sobre o assentado |
 | Serviço de obra | Notas de serviço › Serviço de obra | Engenharia e Administração | PDF + croqui | o plano da zona (nada gravado nos trechos) |
 | Do dia (execução) | Notas de serviço › NS do dia | Engenharia e Administração, em nome da equipe (D-134) | PDF + croqui | assentado, reaterrado e escavado, informados |
 
-Código: `ns_leitura.py` (leitor), `notas_servico.py` (casamento, registro e NS do dia), rotas `/api/ns*` em
+Código: `ns_leitura.py` (leitor), `ns_topografia.py` (a planilha no modelo da topografia), `notas_servico.py` (casamento, registro e NS do dia), rotas `/api/ns*` em
 `server.py`, telas em `web/notas.js`. Pesquisa que deu origem: `docs/ns/`.
 
 ---
@@ -37,6 +37,23 @@ Código: `ns_leitura.py` (leitor), `notas_servico.py` (casamento, registro e NS 
 contrato e a data escritos nele com os da nota. O que não bate aparece em "Confira o croqui" (por exemplo, "o croqui é
 da NS 006, e a nota é a 012"). É só aviso: não bloqueia e não grava nada. O aviso fica guardado com a nota e some quando
 o croqui certo é enviado. Foto e PDF sem texto não são conferidos. O desenho do croqui continua sem ser lido (D-74).
+
+**NS da topografia sem o PDF (D-203, 01/12/2026).** A topografia entrega a NS como planilha (`.xls` ou `.xlsx`), uma
+aba por folha, com o título da rede no TRECHO ("… ESTACA: 19+0,00 NÓ CURVA   SUB ADUTORA REDE 4   PEAD 225mm"). Basta
+escolher a planilha no lugar do PDF. O sistema:
+- junta as folhas com o mesmo título num grupo só e tira a linha repetida no fim de trecho e na virada de folha;
+- identifica a nota pela rede e pelas estacas de começo e fim, porque ela não tem número ("SUB ADUTORA REDE 4 PEAD
+  225MM (0+0,00 A 87+15,00)"), e usa o contrato da obra quando o campo vem em branco (os dois aparecem como aviso).
+  Outro pedaço da mesma rede é outra nota; o mesmo pedaço com outro conteúdo é a revisão: anule a anterior antes;
+- confere terreno − projeto = profundidade, cruzeta = visor + profundidade, acumulada = anterior + parcial, estacas
+  crescentes, data e contrato, a soma das parciais (T01) e se a OBSERVAÇÃO "2+6,50=VM-05" bate com a estaca e o
+  elemento da linha (T02, aviso);
+- guarda a planilha como o documento da NS ("Baixar a planilha"); um PDF enviado junto fica como cópia;
+- na conferência dos segmentos, não avisa cada estaca sem elemento; as linhas antes do primeiro e depois do último
+  elemento da rede viram um aviso só ("linhas 1 a 3 (0,00 a 40,00 m; NÓ 86) … fora dos segmentos").
+
+O croqui dessa nota (sem número de NS) é conferido pela rede e pelo DN do título: "o croqui é da rede 1, e a nota é da
+rede 4" ou "o croqui traz DN 500, e a nota é DN 225". Também é só aviso.
 
 **Topografia** e **Cadastro de campo** têm duas páginas cada:
 - **Enviar NS:** o envio em lote e a conferência. No fim, recolhido, o formulário digitado antigo, **Sem nota de serviço
@@ -217,10 +234,15 @@ No Drive: `03_EXECUCAO_DE_CAMPO/02_Notas_de_Servico/Execucao/<Zona>/<AAAA-MM>/`,
 - **Nós e caixas** (tê, registro, VRP): a nota do dia não diz que a peça foi instalada; hoje só o lançamento à mão.
 - **Nomes de elementos** de uma NS de água real ainda não vistos; sem vocabulário de esgoto (PV, coletor) como regra.
 - **PDF escaneado:** recusado; não há OCR.
+- **Nomes da topografia × 06.1 (D-203, em aberto):** a planilha da topografia escreve "NÓ 86" e a 06.1 "NÓ86.1"; sem
+  o ".1" o nó não é reconhecido, e o título sem zona e PB não diz onde procurar. A NS é lida e aceita, mas esses
+  segmentos ficam de fora (com o motivo) e não liberam nada no mapa até a regra de casamento ser decidida.
 
 ## 4. Testes
 
-`tests/test_ns_leitura.py` (leitor e conferência do croqui), `tests/test_planilha_xls.py` (leitor do `.xls`: tipos
+`tests/test_ns_leitura.py` (leitor e conferência do croqui), `tests/test_ns_topografia.py` (a planilha da topografia
+sem o PDF, em `.xls` e `.xlsx`: leitura, T01/T02, croqui pela rede e pelo DN e o registro pelo HTTP; a NS sintética está
+em `tests/ns_topografia_sintetica.py`), `tests/test_planilha_xls.py` (leitor do `.xls`: tipos
 de célula, mini fluxo, arquivo cortado, laço e senha), `tests/test_notas_servico.py` (migração v18, casamento, registro por tipo,
 permissões, arquivo e 413) e `tests/test_ns_dia.py` (NS do dia: inteiro, parcial, parada pela programação e pela
 engenharia, continuação e já lançado, reaterro e escavação, MND, conexão no meio da linha, sem etapa, recusas, atraso,
