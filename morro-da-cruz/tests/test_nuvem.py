@@ -31,7 +31,7 @@ CFG = I.carregar_config()
 TEM_DADOS = all(I.caminho(CFG, k) for k in ("redes", "conexoes", "evidencias", "bm", "reajuste"))
 ADMIN = {"MC_ADMIN_LOGIN": "Gabriel Horta", "MC_ADMIN_NOME": "Gabriel", "MC_ADMIN_SENHA": "senha-forte-da-nuvem"}
 LOGIN = {"login": "gabriel.horta", "senha": "senha-forte-da-nuvem"}
-GLOBAIS = ("CONN", "DB_PATH", "DIR_FOTOS", "DEMONSTRACAO", "NUVEM", "COOKIE_SEGURO")
+GLOBAIS = ("CONN", "DB_PATH", "DIR_FOTOS", "DEMONSTRACAO", "NUVEM", "COOKIE_SEGURO", "BANCO_ID")
 
 
 @unittest.skipUnless(TEM_DADOS, "planilhas oficiais ausentes em planilhas/")
@@ -130,6 +130,7 @@ class TestNuvem(unittest.TestCase):
         self.assertEqual(self.q("SELECT origem FROM sessoes ORDER BY rowid DESC LIMIT 1"), [("200.1.2.3",)])
         st, _, r = self.pedir("GET", "/api/sessao", cookie=token)
         self.assertEqual((st, json.loads(r)["demonstracao"]), (200, True))
+        self.assertEqual(json.loads(r)["banco"], server.identidade_banco(server.CONN, True))   # a tela limpa o navegador se mudar
         st, _, r = self.pedir("GET", "/api/resumo", cookie=token)
         self.assertEqual((st, json.loads(r)["trechos"]), (200, 1436))
         nova = {"acao": "criar", "login": "maria.souza", "nome": "Maria", "perfil": "ENGENHARIA", "senha": "senha-da-maria-1"}
@@ -275,3 +276,24 @@ class TestServidorSoNaNuvemEscutaNaRede(unittest.TestCase):
 if __name__ == "__main__":
     logging.disable(logging.CRITICAL)
     unittest.main()
+
+
+class TestIdentidadeBanco(unittest.TestCase):
+    """A tela apaga rascunhos guardados no navegador quando a identidade muda: demonstração → oficial, ou banco recriado."""
+
+    def banco(self, iniciada_em):
+        import sqlite3
+        c = sqlite3.connect(":memory:")
+        c.execute("CREATE TABLE importacoes (id INTEGER PRIMARY KEY, iniciada_em TEXT, status TEXT)")
+        if iniciada_em:
+            c.execute("INSERT INTO importacoes (iniciada_em, status) VALUES (?, 'CONCLUIDA')", (iniciada_em,))
+            c.execute("INSERT INTO importacoes (iniciada_em, status) VALUES ('2027-01-01T00:00:00', 'CONCLUIDA')")
+        return c
+
+    def test_muda_com_o_banco_e_fica_igual_no_mesmo_banco(self):
+        a = self.banco("2026-11-18T09:00:00")
+        self.assertEqual(server.identidade_banco(a, False), server.identidade_banco(a, False))   # reinício: igual
+        self.assertNotEqual(server.identidade_banco(a, True), server.identidade_banco(a, False))  # demo × oficial
+        recriado = self.banco("2026-11-20T10:00:00")
+        self.assertNotEqual(server.identidade_banco(a, False), server.identidade_banco(recriado, False))
+        self.assertRegex(server.identidade_banco(self.banco(None), False), r"^[0-9a-f]{16}$")      # banco sem importação

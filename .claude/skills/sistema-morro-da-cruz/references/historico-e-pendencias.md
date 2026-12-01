@@ -46,12 +46,12 @@ exceção com motivo, croqui guardado · D-90/91/95 apropriação, base de custo
 fluxo integrado · D-121 a D-124 execução reorganizada · D-131 a D-134 clima, NS só pela engenharia, RH · D-135
 recebimento num toque · D-136 cores claras · D-137 a D-151 medição e relatório no modelo da Ankara.
 
-**Abertas ou bloqueadas (o sistema trava e explica):** D-01 aprovação dos controles (importação real) · D-10/D-11
-matriz de perfis e usuários reais · D-16 retificação/estorno depois do OK · D-30 medir por intervalo · D-31 soldas ·
-D-50 14 serviços sem item · D-51 rateio da escavação · D-52 MND · D-53/D-54 regimes de material · D-55 parcela
-elegível do reajuste · **D-56 medição oficial** · D-57 teto por subgrupo · D-58 critério do cadastro · D-59 conferência
-da medição · D-61 sem internet (não iniciado) · D-70 numeração da NS · D-85 nós na NS do dia · D-92 quantidade do item
-novo · e as provisórias de campo e almoxarifado (D-12 a D-18, D-21, D-22, D-40 a D-44) e da medição (D-152 a D-157).
+**Decididas em 18/11/2026 (§41, D-231 a D-249):** D-01, D-10/D-11, D-16, D-30, D-50 a D-55, D-57 a D-59 e D-152 a
+D-157. Parte já vale no sistema, e o resto está marcado "a implementar" na §41.
+
+**Abertas ou bloqueadas (o sistema trava e explica):** **D-56 medição oficial** (depende das regras a implementar
+da §41 e do ofício à Caesb da D-248) · D-61 sem internet (não iniciado) · D-70 numeração da NS · D-85 nós na NS do dia · D-92 quantidade do item
+novo · e as provisórias de campo e almoxarifado (D-12 a D-15, D-17, D-18, D-21, D-22, D-40 a D-44).
 
 **Decididas de 26 a 29/10/2026 (D-150 a D-187):**
 
@@ -86,7 +86,7 @@ aviso · ADM congelada no fechamento · equipe do usuário preso à equipe sempr
    ligação (as ligações pelas equipes de rede, a 20/dia, levam a obra a 10/01/2029).
 3. Relatório mensal: o PDF já sai no site (D-207, 04/11/2026). Falta a tela "Dados do contrato" (D-145) para os campos que hoje saem PENDENTE (CNO, vigência, responsáveis, layout e instalações do canteiro) e o registro da vistoria ambiental (IDA/SAOB).
 4. Documento da juntada (ordem das peças, folha de rosto, ofício): pedir de novo ao responsável.
-5. Decisões que liberam a medição oficial (D-30, D-31, D-50 a D-57) e a importação real (D-01).
+5. Implementar as regras da medição decididas em 18/11/2026 (§41: D-234 a D-240, D-242, D-244, D-245, D-249) e redigir o ofício à Caesb (teto por subgrupo, D-248; itens extracontratuais e excedentes de quantidade, D-249). A importação real (D-01) foi aprovada (D-231).
 6. Primeiras NS reais (formato da NS do dia, nós na NS do dia) para ajustar tolerâncias e leitura.
 7. Fluxo de informação (combinado em 03/11/2026, 2º PR): "O que espera por mim" no Início com contadores na aba, na
    subaba e na página; "preciso até" na requisição e "Pedir o que falta" na ficha da equipe; recado no cartão

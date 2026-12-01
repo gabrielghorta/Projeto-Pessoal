@@ -8,6 +8,7 @@ tratado como "do próprio computador" (sem /configurar e sem entrar sem senha) e
 Secure, porque a hospedagem entrega só por https.
 """
 import argparse
+import hashlib
 import json
 import logging
 import logging.handlers
@@ -61,6 +62,7 @@ LOCK = threading.Lock()
 CONN = None
 DB_PATH = S.DB_PADRAO
 DEMONSTRACAO = False                  # banco de demonstração (dados_demo/): a interface mostra a faixa de aviso
+BANCO_ID = ""                          # identidade do banco aberto: a tela apaga rascunhos guardados quando ela muda
 LINK = False                          # link para a equipe (túnel), ligado pelo programa do escritório (iniciar.py)
 NUVEM = False                         # hospedado na nuvem (nuvem.py): todo pedido vem de fora, pelo https da hospedagem
 PORTA = 8765
@@ -1196,7 +1198,7 @@ class Handler(BaseHTTPRequestHandler):
         if u.path == "/api/sessao":
             if sem:
                 return self._send(401, self._sem_usuarios())
-            return (self._send(200, {"usuario": usuario, "demonstracao": DEMONSTRACAO}) if usuario
+            return (self._send(200, {"usuario": usuario, "demonstracao": DEMONSTRACAO, "banco": BANCO_ID}) if usuario
                     else self._send(401, {"erro": "Entre com seu usuário."}))
         if usuario is None:                            # API, fotos e mapa só com sessão
             if u.path.startswith("/api/"):
@@ -1532,7 +1534,7 @@ class Handler(BaseHTTPRequestHandler):
             A.auditar(CONN, usuario, "POST", "/api/login", 200, body)
             self._login = usuario["login"]
         cookie = f"{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict" + ("; Secure" if COOKIE_SEGURO or self._https() else "")
-        return self._send(200, {"usuario": usuario, "demonstracao": DEMONSTRACAO}, extra={"Set-Cookie": cookie})
+        return self._send(200, {"usuario": usuario, "demonstracao": DEMONSTRACAO, "banco": BANCO_ID}, extra={"Set-Cookie": cookie})
 
     def _entrar_local(self):
         """Entrada sem senha só no próprio computador do sistema (pelo link, sempre login e senha)."""
@@ -1545,7 +1547,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send(409, {"erro": str(e), "configurar": True})
             A.auditar(CONN, usuario, "POST", "/api/entrar-local", 200, None, "entrada sem senha no computador do sistema")
             self._login = usuario["login"]
-        return self._send(200, {"usuario": usuario, "demonstracao": DEMONSTRACAO},
+        return self._send(200, {"usuario": usuario, "demonstracao": DEMONSTRACAO, "banco": BANCO_ID},
                           extra={"Set-Cookie": f"{COOKIE}={token}; Path=/; HttpOnly; SameSite=Strict"})
 
     def _configurar_acesso(self, body):
@@ -1666,9 +1668,20 @@ def _anunciar_link(url):
     print("=" * 72 + "\n", flush=True)
 
 
+def identidade_banco(conn, demonstracao):
+    """Muda quando o servidor passa a abrir outro banco (demonstração → oficial, ou banco recriado): a tela compara com
+    a que guardou e apaga o que o navegador tinha do banco anterior (rascunhos do assistente, páginas das listas)."""
+    try:
+        primeira = conn.execute("SELECT MIN(iniciada_em) FROM importacoes WHERE status='CONCLUIDA'").fetchone()[0]
+    except Exception:
+        primeira = None
+    base = f"{'demonstracao' if demonstracao else 'oficial'}|{primeira or ''}"
+    return hashlib.sha256(base.encode()).hexdigest()[:16]
+
+
 def abrir(db, demonstracao=False, nuvem=False):
     """Abre o banco e define o modo do servidor. Usado pelo main e pelo adaptador WSGI da nuvem (nuvem.py)."""
-    global CONN, DB_PATH, DIR_FOTOS, DEMONSTRACAO, NUVEM, COOKIE_SEGURO
+    global CONN, DB_PATH, DIR_FOTOS, DEMONSTRACAO, NUVEM, COOKIE_SEGURO, BANCO_ID
     if not os.path.exists(db):
         raise SystemExit(f"Banco {db} não existe — rode antes: python importar.py --aplicar")
     try:
@@ -1676,6 +1689,7 @@ def abrir(db, demonstracao=False, nuvem=False):
     except S.EsquemaAntigo as e:
         raise SystemExit(str(e))
     CONN, DB_PATH, DEMONSTRACAO, NUVEM = conn, db, demonstracao, nuvem
+    BANCO_ID = identidade_banco(conn, demonstracao)
     COOKIE_SEGURO = nuvem                  # na nuvem a hospedagem só entrega por https
     DIR_FOTOS = os.path.join(os.path.dirname(os.path.abspath(db)), "fotos")
     configurar_log(os.path.dirname(os.path.abspath(db)))

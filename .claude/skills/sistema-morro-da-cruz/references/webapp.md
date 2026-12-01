@@ -80,7 +80,7 @@ aberta (D-113: os lançamentos esperam em `SEM_MEDICAO_ABERTA` e entram quando a
   `instalar_pythonanywhere.sh` a partir do ramo do site; alternativa Render (pago, `render.yaml`); `nuvem.py` (modo
   nuvem: nada é "o próprio computador"); no Windows, `MorroDaCruz.exe` (PyInstaller, `iniciar.py`) com link temporário
   pelo túnel da Cloudflare (`link.py`). Na nuvem o banco é o de **demonstração** (`dados_demo/`, faixa DEMONSTRAÇÃO)
-  até a aprovação dos controles (D-01); o site migra o esquema sozinho ao recarregar, com backup verificado antes, e reimporta a demonstração quando uma
+  até existir o oficial (`dados/morro_da_cruz.db`, importado com o CTRL-02 aprovado, D-231; passo a passo em `docs/NUVEM.md` §3); o site migra o esquema sozinho ao recarregar, com backup verificado antes, e reimporta a demonstração quando uma
   planilha do repositório muda (outro SHA-256, D-203; reprovada, abre como estava e não tenta de novo).
 - **Google Drive** (`drive.py`, v15/v16): fotos sobem para `03_EXECUCAO_DE_CAMPO/01_Fotos_por_Trecho/<Zona>/<trecho>`,
   notas para `04_COMPRAS_E_ALMOXARIFADO/01_Notas_Fiscais/<AAAA-MM>`, NS para
@@ -159,8 +159,8 @@ anulação ou retificação com motivo e autor); o que não tem fonte fica **pen
 - **Simulação por padrão**; `--aplicar` faz trava de manutenção + backup verificado + tudo numa transação. As
   conferências rodam **antes do COMMIT** (controles CTRL-01 aprovados pelo SHA-256 de cada arquivo, totalização do BM
   igual ao rodapé, identidade com histórico). Reprovou → rollback, banco byte a byte igual, relatório em `relatorios/`.
-- **Controles:** `config/controles.json` precisa do bloco `aprovacao` preenchido **pelo responsável** (D-01, ainda
-  pendente). Os testes e a demonstração usam o perfil TESTE.
+- **Controles:** `config/controles.json` precisa do bloco `aprovacao` preenchido **pelo responsável** (D-01,
+  aprovado em 18/11/2026 no CTRL-02, D-231). Os testes e a demonstração usam o perfil TESTE.
 - **Identidade:** trecho `TR-00001` = handle CAD + pontas UTM (o handle sozinho se repete); elemento `EL-0001` = handle
   (provisório pelo número, promovido quando o handle aparece); atividade `AT-0001` = elemento + frente; item
   `IP-000001` = atividade + assinatura técnica completa. **Nunca pelo nº da linha, pela ordem ou só pelo nome.**

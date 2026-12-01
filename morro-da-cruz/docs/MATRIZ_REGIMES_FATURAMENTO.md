@@ -2,6 +2,8 @@
 
 CT 10239/2026 · versão de 15/10/2026, revista em 16/10/2026 após a auditoria · **nada desta matriz está aplicado como regra validada**.
 
+> **18/11/2026:** o responsável decidiu os itens 4 a 7, 10 a 15 e 18 (`DECISOES_PENDENTES.md` §41, D-231 a D-249). A coluna "Sistema hoje" muda conforme cada regra for implementada.
+
 Hoje o sistema funciona assim:
 - Lançamento de material fica `PENDENTE` com o motivo "regime de faturamento pendente".
 - Não existe 80/20 global nem 100 % na aplicação.

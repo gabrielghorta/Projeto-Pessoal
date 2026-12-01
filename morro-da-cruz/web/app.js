@@ -2057,6 +2057,19 @@ $('#levBusca').addEventListener('input', () => { clearTimeout(LEV_BUSCA_T); LEV_
 $('#levFrente').addEventListener('change', carregarLev);
 
 /* ---------------------------------------------------------------- login e início */
+// Sessão aberta: guarda quem entrou e, se o servidor agora abre outro banco (a demonstração virou o banco oficial,
+// ou o banco foi recriado), apaga o que o navegador guardou do anterior: rascunhos do assistente e páginas das listas.
+// Preferências de tela (tema, camadas do mapa) ficam.
+function entrou(r) {
+  USUARIO = r.usuario; DEMONSTRACAO = !!r.demonstracao;
+  if (!r.banco) return;
+  try {
+    if (localStorage.getItem('mc-banco') === r.banco) return;
+    Object.keys(localStorage).filter(k => k.startsWith('mc-assistente-')).forEach(k => localStorage.removeItem(k));
+    sessionStorage.clear();
+    localStorage.setItem('mc-banco', r.banco);
+  } catch (_) { /* sem storage no navegador: não há o que apagar */ }
+}
 function mostrarLogin(msg) {
   USUARIO = null; $('#login').hidden = false;
   const m = $('#loginMsg'); m.hidden = !msg || /Entre com seu usuário/.test(msg); m.textContent = msg || '';
@@ -2067,7 +2080,7 @@ $('#fLogin').addEventListener('submit', async ev => {
   try {
     const r = await api('/api/login', formObj(ev.target));
     if (INICIADO) return location.reload();  // a sessão caiu no meio do uso: recomeça limpo (sem o carrinho e a tela do usuário anterior)
-    USUARIO = r.usuario; DEMONSTRACAO = !!r.demonstracao; ev.target.reset(); $('#login').hidden = true; iniciar();
+    entrou(r); ev.target.reset(); $('#login').hidden = true; iniciar();
   }
   catch (e) { const m = $('#loginMsg'); m.hidden = false; m.textContent = e.message; }
 });
@@ -2075,7 +2088,7 @@ $('#entrarLocal').addEventListener('click', async () => {
   try {
     const r = await api('/api/entrar-local', {});
     if (INICIADO) return location.reload();
-    USUARIO = r.usuario; DEMONSTRACAO = !!r.demonstracao; $('#login').hidden = true; iniciar();
+    entrou(r); $('#login').hidden = true; iniciar();
   }
   catch (e) { if (/administrador/.test(e.message)) location.href = '/configurar'; else { const m = $('#loginMsg'); m.hidden = false; m.textContent = e.message; } }
 });
@@ -2111,7 +2124,7 @@ function aplicarPermissoes() {
 let INICIADO = false;
 async function iniciar() {
   if (!USUARIO) {
-    try { const r = await api('/api/sessao'); USUARIO = r.usuario; DEMONSTRACAO = !!r.demonstracao; } catch (_) { return; }   // sem sessão: tela de login
+    try { const r = await api('/api/sessao'); entrou(r); } catch (_) { return; }   // sem sessão: tela de login
   }
   aplicarPermissoes();
   carregarLink();
